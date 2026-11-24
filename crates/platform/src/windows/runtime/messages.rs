@@ -13,8 +13,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VK_F10;
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
     PeekMessageW, QS_ALLINPUT, TranslateMessage, WM_CHAR, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_QUIT, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WaitMessage,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    WaitMessage,
 };
 
 use super::{
@@ -157,6 +158,12 @@ impl Runtime {
     }
 
     fn dispatch(&mut self, message: &MSG) -> bool {
+        if matches!(
+            message.message,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN
+        ) {
+            self.fold_pin_rows_from(message.hwnd);
+        }
         let own = message.hwnd == self.window.0;
         match message.message {
             WM_STOP if own => return false,
@@ -190,6 +197,10 @@ impl Runtime {
             WM_PICTURE if own => self.on_picture(),
             WM_TEXT if own => self.on_text(),
             WM_PIN_KEPT if own => self.on_pin_kept(),
+            // The wheel reaches the window under the pointer, over a pin's button not the pin.
+            WM_MBUTTONUP | WM_MOUSEWHEEL if self.pins.id_of_button(message.hwnd).is_some() => {
+                self.on_pin_input(message);
+            }
             // Alt+F4 and the other system keys still reach the window, which closes a pin softly.
             WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_MOUSEMOVE
             | WM_MOUSEWHEEL | WM_KEYDOWN | WM_SYSKEYDOWN

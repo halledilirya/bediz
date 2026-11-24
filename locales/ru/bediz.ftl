@@ -97,6 +97,7 @@ pin-zoom-in = Увеличить
 pin-zoom-out = Уменьшить
 pin-actual-size = Исходный размер
 pin-fit-monitor = По размеру монитора
+pin-more = Другие параметры
 pin-opacity = Непрозрачность
 pin-percent = { $percent } %
 pin-close = Закрыть

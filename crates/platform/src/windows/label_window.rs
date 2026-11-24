@@ -1,17 +1,12 @@
 //! The label window: a short notice drawn near where it happened, or beside a selection still
 //! open, kept out of captures and announced to screen readers.
 
-use std::ffi::c_void;
-
 use bediz_core::geometry::{self, Point, Rect, Side};
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, POINT, RECT, SIZE};
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
-};
+use windows::Win32::Foundation::{HINSTANCE, HWND};
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
-    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE,
-    D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Factory,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_ROUNDED_RECT,
+    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Factory,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
@@ -19,22 +14,17 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS,
     DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC,
-    HGDIOBJ, SelectObject,
-};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, HWND_TOPMOST, IsWindowVisible, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowDisplayAffinity, SetWindowPos, SetWindowTextW, ShowWindow,
-    ULW_ALPHA, USER_DEFAULT_SCREEN_DPI, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::{Error, HSTRING, Result, w};
+use windows::core::{HSTRING, Result, w};
 
 use super::automation::{Announcer, Role};
 use super::contrast::Colours;
+use super::layered::Canvas;
 use super::monitor::Monitor;
 use super::window_class::{LABEL_CLASS, OwnedWindow};
 use crate::event::Label;
@@ -76,59 +66,6 @@ const TEXT: D2D1_COLOR_F = D2D1_COLOR_F {
     b: 1.0,
     a: 1.0,
 };
-
-struct MemoryBitmap {
-    dc: HDC,
-    bitmap: HBITMAP,
-    previous: HGDIOBJ,
-}
-
-impl MemoryBitmap {
-    fn new(width: i32, height: i32) -> Result<Self> {
-        let dc = unsafe { CreateCompatibleDC(None) };
-        if dc.is_invalid() {
-            return Err(Error::from_thread());
-        }
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let bitmap = match unsafe {
-            CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)
-        } {
-            Ok(bitmap) => bitmap,
-            Err(error) => {
-                let _ = unsafe { DeleteDC(dc) };
-                return Err(error);
-            }
-        };
-        let previous = unsafe { SelectObject(dc, bitmap.into()) };
-        Ok(Self {
-            dc,
-            bitmap,
-            previous,
-        })
-    }
-}
-
-impl Drop for MemoryBitmap {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.previous);
-            let _ = DeleteObject(self.bitmap.into());
-            let _ = DeleteDC(self.dc);
-        }
-    }
-}
 
 pub enum Shown {
     Opened,
@@ -262,29 +199,8 @@ impl LabelWindow {
             }
         };
 
-        let canvas = MemoryBitmap::new(width, height)?;
-        // A hardware target keeps a GPU device of its own alive for the rest of the app's life.
-        let target = unsafe {
-            self.d2d
-                .CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
-                    r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                    pixelFormat: D2D1_PIXEL_FORMAT {
-                        format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                    },
-                    dpiX: USER_DEFAULT_SCREEN_DPI as f32,
-                    dpiY: USER_DEFAULT_SCREEN_DPI as f32,
-                    usage: D2D1_RENDER_TARGET_USAGE_NONE,
-                    minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
-                })
-        }?;
-        let bounds = RECT {
-            left: 0,
-            top: 0,
-            right: width,
-            bottom: height,
-        };
-        unsafe { target.BindDC(canvas.dc, &bounds) }?;
+        let canvas = Canvas::new(width, height)?;
+        let target = canvas.target(&self.d2d)?;
         let (background, text) = match colours {
             Some(colours) => (colours.ground, colours.ink),
             None if label.warning => (WARNING, TEXT),
@@ -329,33 +245,14 @@ impl LabelWindow {
             target.EndDraw(None, None)?;
         }
 
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: u8::MAX,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
         let shown = if unsafe { IsWindowVisible(self.window.0) }.as_bool() {
             Shown::Replaced
         } else {
             Shown::Opened
         };
+        unsafe { SetWindowTextW(self.window.0, &HSTRING::from(message.as_str())) }?;
+        canvas.put(self.window.0, Point::new(x, y))?;
         unsafe {
-            SetWindowTextW(self.window.0, &HSTRING::from(message.as_str()))?;
-            UpdateLayeredWindow(
-                self.window.0,
-                None,
-                Some(&POINT { x, y }),
-                Some(&SIZE {
-                    cx: width,
-                    cy: height,
-                }),
-                Some(canvas.dc),
-                Some(&POINT { x: 0, y: 0 }),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            )?;
             SetWindowPos(
                 self.window.0,
                 Some(HWND_TOPMOST),

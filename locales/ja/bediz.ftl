@@ -97,6 +97,7 @@ pin-zoom-in = 拡大
 pin-zoom-out = 縮小
 pin-actual-size = 実際のサイズ
 pin-fit-monitor = モニターに合わせる
+pin-more = その他のオプション
 pin-opacity = 不透明度
 pin-percent = { $percent }%
 pin-close = 閉じる

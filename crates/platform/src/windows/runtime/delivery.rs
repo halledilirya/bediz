@@ -21,6 +21,7 @@ pub(super) struct Tracked {
     job: u64,
     near: Rect,
     origin: Origin,
+    ticket: Option<u64>,
     report: Report,
 }
 
@@ -28,7 +29,7 @@ pub(super) struct Tracked {
 pub(super) enum Origin {
     Region,
     Picture,
-    Pin,
+    Pin(u64),
 }
 
 impl Runtime {
@@ -50,6 +51,7 @@ impl Runtime {
 
     pub(super) fn deliver_pixels(
         &mut self,
+        pin: u64,
         near: Rect,
         pixels: Pixels,
         (width, height): (u32, u32),
@@ -60,7 +62,7 @@ impl Runtime {
             folder: self.save_folder.clone(),
             stem: self.file_name.stem(&time, width, height),
         });
-        self.send_job(near, Origin::Pin, Ok(pixels), delivery, target, time);
+        self.send_job(near, Origin::Pin(pin), Ok(pixels), delivery, target, time);
     }
 
     // An opened picture is shown wherever it fits, so where it lay is no region to select again.
@@ -119,10 +121,12 @@ impl Runtime {
     ) {
         self.deliveries = self.deliveries.wrapping_add(1);
         let job = self.deliveries;
+        let ticket = delivery.copy.then(|| self.copies.upcoming());
         self.reports.push(Tracked {
             job,
             near: rect,
             origin,
+            ticket,
             report: Report::new(delivery),
         });
         let pixels = match read {
@@ -132,7 +136,6 @@ impl Runtime {
                 return;
             }
         };
-        let ticket = delivery.copy.then(|| self.copies.upcoming());
         let sent = match &self.worker {
             Some(worker) => worker.send(Job {
                 id: job,
@@ -243,7 +246,23 @@ impl Runtime {
         if complete {
             let tracked = self.reports.swap_remove(index);
             self.notify(tracked.report.notices(), tracked.near);
+            if let Origin::Pin(pin) = tracked.origin {
+                self.pin_delivered(pin, tracked.report.done());
+            }
         }
+    }
+
+    pub(super) fn saving(&self, origin: Origin) -> bool {
+        self.reports
+            .iter()
+            .any(|tracked| tracked.origin == origin && tracked.report.waiting().save)
+    }
+
+    pub(super) fn copying(&self, origin: Origin) -> impl Iterator<Item = u64> + '_ {
+        self.reports
+            .iter()
+            .filter(move |tracked| tracked.origin == origin && tracked.report.waiting().copy)
+            .filter_map(|tracked| tracked.ticket)
     }
 
     pub(super) fn notify(&self, notices: Vec<Notice>, near: Rect) {

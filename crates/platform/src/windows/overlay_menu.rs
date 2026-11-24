@@ -3,14 +3,15 @@
 //! region, or cancels, and the colour of marks; a pin's menu is built from the same parts.
 
 use bediz_core::delivery::Delivery;
-use bediz_core::geometry::Point;
+use bediz_core::geometry::{Point, Rect};
 use bediz_core::markup::Swatch;
 use bediz_core::ocr::Layout;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, MF_CHECKED, MF_GRAYED, MF_POPUP,
     MF_SEPARATOR, MF_STRING, SetMenuDefaultItem, TPM_LAYOUTRTL, TPM_NONOTIFY, TPM_RETURNCMD,
-    TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TRACK_POPUP_MENU_FLAGS, TrackPopupMenuEx,
+    TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_VERTICAL, TPMPARAMS, TRACK_POPUP_MENU_FLAGS,
+    TrackPopupMenuEx,
 };
 use windows::core::{PCWSTR, Result};
 
@@ -89,6 +90,36 @@ impl OwnedMenu {
     pub(super) fn track(&self, owner: HWND, at: Point, right_to_left: bool) -> i32 {
         let flags = flags(right_to_left);
         unsafe { TrackPopupMenuEx(self.0, flags.0, at.x, at.y, owner, None) }.0
+    }
+
+    // Kept off the button, a menu with no room below it goes above it rather than beside it.
+    pub(super) fn track_beside(&self, owner: HWND, button: Rect, right_to_left: bool) -> i32 {
+        let x = if right_to_left {
+            button.right
+        } else {
+            button.left
+        };
+        let params = TPMPARAMS {
+            cbSize: size_of::<TPMPARAMS>() as u32,
+            rcExclude: RECT {
+                left: button.left,
+                top: button.top,
+                right: button.right,
+                bottom: button.bottom,
+            },
+        };
+        let flags = flags(right_to_left) | TPM_VERTICAL;
+        unsafe {
+            TrackPopupMenuEx(
+                self.0,
+                flags.0,
+                x,
+                button.bottom,
+                owner,
+                Some(&raw const params),
+            )
+        }
+        .0
     }
 
     pub(super) fn item(&self, id: usize, text: &str, key: &str, enabled: bool) -> Result<()> {

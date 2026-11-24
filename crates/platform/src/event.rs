@@ -178,6 +178,7 @@ pub struct PinTexts {
     pub zoom_out: String,
     pub actual_size: String,
     pub fit_monitor: String,
+    pub more: String,
     pub opacity: String,
     pub percent: String,
     pub close: String,

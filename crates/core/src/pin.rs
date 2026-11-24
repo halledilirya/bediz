@@ -1,6 +1,7 @@
 //! Screenshots pinned on top of every window: where a pin's window lies as it is zoomed or its
 //! monitor goes, and which pins are shown, hidden or closed.
 
+pub mod button;
 mod zoom;
 
 pub use zoom::{ACTUAL, Detent, FAINTEST, FULL, Look, OPACITIES, Wheel, shown};

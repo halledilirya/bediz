@@ -2,6 +2,16 @@
 
 All notable changes to Bediz are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- A pin shows a button by one of its corners, just right of the top-right one where there is room: faint while the pointer is over the pin, clear when the pointer is on the button or after you click the pin. A click on the button unfolds Copy, Save, Close and More options in a line from it, downwards beside the pin where there is room. They stay out as you use them and fold away with a second click on the button, Esc (a second Esc closes the pin) or a click outside the pin; a right-click on the button opens the pin's menu. Once a copy or save is done, its icon turns into a checkmark for a moment; until then, and while the checkmark shows, saving again does nothing, so quick clicks save one file.
+
+### Changed
+
+- Copying a pin again while its last copy is still on the clipboard leaves the clipboard as it is, so Windows' clipboard history does not fill with the same image. Once anything else is copied, by any app, copying the pin puts it on the clipboard again.
+
 ## [0.4.0] - 2026-11-23
 
 ### Added

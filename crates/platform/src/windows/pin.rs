@@ -1,10 +1,14 @@
 //! A screenshot pinned on top of every window: its window, which never takes the focus by itself,
-//! zoomed and faded with its border outside the image, and the pixels it keeps.
+//! zoomed and faded with its border outside the image and its button, and the pixels it keeps.
 
+pub mod button;
+mod checks;
 mod composed;
 mod devices;
 mod input;
 pub mod menu;
+mod row;
+mod tips;
 
 pub use devices::Devices;
 
@@ -12,6 +16,7 @@ use std::sync::Arc;
 
 use bediz_core::geometry::{Point, Rect, length};
 use bediz_core::image::Image;
+use bediz_core::pin::button::{Part, Reasons};
 use bediz_core::pin::{self, Detent, Look, Wheel};
 use windows::Win32::Foundation::{HINSTANCE, HWND};
 use windows::Win32::Graphics::Dwm::{
@@ -31,8 +36,12 @@ use super::contrast::{self, high_contrast};
 use super::monitor::{Monitor, scale_of};
 use super::window_class::{OwnedWindow, PIN_CLASS};
 use super::worker::{Pixels, Png};
+use button::{Button, Heard};
+use checks::Checks;
 use composed::Composed;
 use input::Press;
+use menu::Place;
+use row::Row;
 
 const QUIET_BORDER: [u8; 4] = [0x80, 0x80, 0x80, 0xFF];
 
@@ -42,6 +51,8 @@ pub enum PinEvent {
     Rescaled,
     Painted,
     Close,
+    Left,
+    Button(Heard),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,7 +63,8 @@ pub enum Asked {
     Copy,
     Save,
     SaveAs,
-    Menu(Point),
+    Menu(Place),
+    Row,
 }
 
 enum Kept {
@@ -62,6 +74,9 @@ enum Kept {
 
 pub struct Pin {
     id: u64,
+    row: Option<Row>,
+    checks: Checks,
+    button: Button,
     window: OwnedWindow,
     size: (u32, u32),
     kept: Kept,
@@ -70,7 +85,10 @@ pub struct Pin {
     look: Look,
     made: Look,
     border: u32,
-    focused: bool,
+    reasons: Reasons,
+    on_screen: bool,
+    hovered: Option<Part>,
+    pressed: Option<Part>,
     composed: Option<Composed>,
     press: Option<Press>,
     zoom_wheel: Wheel,
@@ -110,8 +128,12 @@ impl Pin {
         }?);
         set_attribute(window.0, DWMWA_TRANSITIONS_FORCEDISABLED, BOOL::from(true))?;
         let _ = set_attribute(window.0, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND);
+        let button = Button::create(instance, window.0)?;
         let mut made = Self {
             id,
+            row: None,
+            checks: Checks::default(),
+            button,
             window,
             size,
             kept: Kept::Raw(image),
@@ -120,7 +142,10 @@ impl Pin {
             look,
             made: look,
             border,
-            focused: false,
+            reasons: Reasons::default(),
+            on_screen: false,
+            hovered: None,
+            pressed: None,
             composed: None,
             press: None,
             zoom_wheel: Wheel::default(),
@@ -138,6 +163,10 @@ impl Pin {
 
     pub fn window(&self) -> HWND {
         self.window.0
+    }
+
+    pub fn button_window(&self) -> HWND {
+        self.button.window()
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -206,6 +235,7 @@ impl Pin {
     pub fn show(&mut self, devices: &Devices) -> Result<()> {
         self.border = self.own_border();
         self.come_home();
+        self.on_screen = true;
         self.lay_out(devices)?;
         let _ = unsafe { ShowWindow(self.window.0, SW_SHOWNOACTIVATE) };
         self.raise()
@@ -217,7 +247,12 @@ impl Pin {
 
     pub fn hide(&mut self) {
         self.release(false);
-        self.focused = false;
+        self.drop_row();
+        self.reasons = Reasons::default();
+        self.hovered = None;
+        self.pressed = None;
+        self.on_screen = false;
+        self.button.hide();
         let _ = unsafe { ShowWindow(self.window.0, SW_HIDE) };
         self.composed = None;
     }
@@ -241,12 +276,19 @@ impl Pin {
         let _ = unsafe { SetForegroundWindow(self.window.0) };
     }
 
-    pub fn activated(&mut self, devices: &Devices, focused: bool) -> Result<()> {
-        self.focused = focused;
-        self.repaint_border(devices)
+    pub fn activated(&mut self, devices: &Devices, focused: bool, saving: bool) -> Result<()> {
+        self.reasons.focused = focused;
+        self.follow_focus(focused, saving);
+        self.repaint_border(devices)?;
+        self.place_button()
     }
 
-    pub fn repaint_border(&self, devices: &Devices) -> Result<()> {
+    pub fn repaint(&self, devices: &Devices) -> Result<()> {
+        self.repaint_border(devices)?;
+        self.button.repaint()
+    }
+
+    fn repaint_border(&self, devices: &Devices) -> Result<()> {
         let Some(composed) = &self.composed else {
             return Ok(());
         };
@@ -335,7 +377,8 @@ impl Pin {
                 length(rect.height()),
                 SWP_NOACTIVATE | SWP_NOZORDER,
             )
-        }
+        }?;
+        self.place_button()
     }
 
     fn shown(&self) -> (u32, u32) {
@@ -357,7 +400,7 @@ impl Pin {
     }
 
     fn border_colour(&self) -> [u8; 4] {
-        if self.focused {
+        if self.reasons.focused {
             contrast::highlight_bgra()
         } else if high_contrast() {
             contrast::text_bgra()

@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::Result;
 
+use super::menu::Place;
 use super::{Asked, Devices, Pin};
 use crate::windows::session::{KeyPress, WAS_DOWN};
 
@@ -40,8 +41,14 @@ impl Pin {
                 });
             }
             // A release lost with the capture, to a locked screen say, was no click.
-            WM_MOUSEMOVE if message.wParam.0 & MK_LBUTTON.0 as usize == 0 => self.release(false),
-            WM_MOUSEMOVE => self.drag(point)?,
+            WM_MOUSEMOVE if message.wParam.0 & MK_LBUTTON.0 as usize == 0 => {
+                self.release(false);
+                self.point()?;
+            }
+            WM_MOUSEMOVE => {
+                self.drag(point)?;
+                self.point()?;
+            }
             WM_LBUTTONUP => self.release(true),
             WM_MOUSEWHEEL => {
                 let delta = i32::from((message.wParam.0 >> 16) as u16 as i16);
@@ -61,7 +68,7 @@ impl Pin {
                 }
             }
             WM_MBUTTONUP => self.change_look(devices, self.made, Some(point))?,
-            WM_RBUTTONUP => return Ok(Asked::Menu(point)),
+            WM_RBUTTONUP => return Ok(Asked::Menu(Place::At(point))),
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let press = KeyPress {
                     key: VIRTUAL_KEY(message.wParam.0 as u16),
@@ -86,11 +93,15 @@ impl Pin {
             return Ok(Asked::Nothing);
         };
         match command {
+            Command::Close if self.unfolding() => {
+                self.close_row();
+                self.place_button()?;
+            }
             Command::Close => return Ok(Asked::Close),
             Command::Copy => return Ok(Asked::Copy),
             Command::Save => return Ok(Asked::Save),
             Command::SaveAs => return Ok(Asked::SaveAs),
-            Command::Menu => return Ok(Asked::Menu(self.middle())),
+            Command::Menu => return Ok(Asked::Menu(Place::At(self.middle()))),
             Command::Nudge(dx, dy) => self.nudge(dx, dy)?,
             Command::Zoom(steps) => self.zoom(devices, steps, false, None)?,
             Command::Fade(steps) => self.change_look(devices, self.look.faded(steps), None)?,
@@ -135,7 +146,8 @@ impl Pin {
                 0,
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE,
             )
-        }
+        }?;
+        self.place_button()
     }
 
     pub(super) fn release(&mut self, clicked: bool) {

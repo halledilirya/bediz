@@ -35,6 +35,12 @@ pub(super) struct Waiting {
     suggestion: Suggestion,
 }
 
+impl PendingSaveAs {
+    fn saves_pin(&self, pin: u64) -> bool {
+        self.origin == Origin::Pin(pin)
+    }
+}
+
 enum Unsaved {
     Pixels(Pixels),
     Encoded { job: u64, png: Png, path: PathBuf },
@@ -71,12 +77,12 @@ impl Runtime {
         self.ask_to_save(rect, origin, pixels, size, previous);
     }
 
-    pub(super) fn save_pin_as(&mut self, near: Rect, pixels: Pixels, size: (u32, u32), pin: HWND) {
+    pub(super) fn save_pin_as(&mut self, pin: u64, near: Rect, pixels: Pixels, size: (u32, u32)) {
         if self.save_as.is_some() && !has_room(&self.waiting) {
             self.notify(vec![Notice::SaveFailed(SaveError::Busy)], near);
             return;
         }
-        self.ask_to_save(near, Origin::Pin, pixels, size, pin);
+        self.ask_to_save(near, Origin::Pin(pin), pixels, size, HWND::default());
     }
 
     fn ask_to_save(
@@ -110,16 +116,17 @@ impl Runtime {
         let (rect, origin) = self
             .origin_of(job)
             .unwrap_or((Rect::default(), Origin::Picture));
-        let suggestion = asked_again(&path, rect, origin);
-        let pending = PendingSaveAs {
-            dialog: 0,
-            rect,
-            origin,
-            unsaved: Unsaved::Encoded { job, png, path },
-            time,
-            previous: HWND::default(),
-        };
+        let Waiting {
+            pending,
+            suggestion,
+        } = again(job, png, path, time, (rect, origin));
         self.ask_in_turn(pending, suggestion);
+    }
+
+    pub(super) fn asks_to_save(&self, pin: u64) -> bool {
+        self.save_as
+            .as_ref()
+            .is_some_and(|pending| pending.saves_pin(pin))
     }
 
     pub(super) fn take_accepted_saves(&mut self) -> Vec<(u64, Png, PathBuf)> {
@@ -134,7 +141,9 @@ impl Runtime {
             });
             return;
         }
-        let (rect, previous) = (pending.rect, pending.previous);
+        let shown = |pin| self.shown_pin_window(pin);
+        let previous = back_to(pending.origin, pending.previous, shown);
+        let rect = pending.rect;
         let job = match &pending.unsaved {
             Unsaved::Pixels(_) => None,
             Unsaved::Encoded { job, .. } => Some(*job),
@@ -169,7 +178,11 @@ impl Runtime {
             return;
         }
         if self.session.is_none() {
-            foreground::give_back_from_us(pending.previous);
+            let shown = |pin| self.shown_pin_window(pin);
+            foreground::give_back_from_us(back_to(pending.origin, pending.previous, shown));
+        }
+        if let Origin::Pin(pin) = pending.origin {
+            self.saved_pin(pin);
         }
         let chosen = answer.chosen.map(|chosen| {
             chosen.map(|chosen| Target::Chosen {
@@ -236,7 +249,35 @@ impl Runtime {
 
 // The dialog opens above the pin it saves, which would otherwise cover it.
 fn over(rect: Rect, origin: Origin) -> Option<Rect> {
-    (origin == Origin::Pin).then_some(rect)
+    matches!(origin, Origin::Pin(_)).then_some(rect)
+}
+
+// A pin can be hidden, shown again or closed while its dialog waits, so it is found as it answers.
+fn back_to(origin: Origin, previous: HWND, shown_pin: impl FnOnce(u64) -> Option<HWND>) -> HWND {
+    match origin {
+        Origin::Pin(pin) => shown_pin(pin).unwrap_or_default(),
+        Origin::Region | Origin::Picture => previous,
+    }
+}
+
+fn again(
+    job: u64,
+    png: Png,
+    path: PathBuf,
+    time: LocalTime,
+    (rect, origin): (Rect, Origin),
+) -> Waiting {
+    Waiting {
+        suggestion: asked_again(&path, rect, origin),
+        pending: PendingSaveAs {
+            dialog: 0,
+            rect,
+            origin,
+            unsaved: Unsaved::Encoded { job, png, path },
+            time,
+            previous: HWND::default(),
+        },
+    }
 }
 
 fn asked_again(path: &Path, rect: Rect, origin: Origin) -> Suggestion {
@@ -283,7 +324,8 @@ mod tests {
     use windows::Win32::Foundation::HWND;
 
     use super::{
-        IMAGES_WAITING, Origin, PendingSaveAs, Unsaved, Waiting, accepted, asked_again, has_room,
+        IMAGES_WAITING, Origin, PendingSaveAs, Unsaved, Waiting, accepted, again, asked_again,
+        back_to, has_room,
     };
     use crate::windows::save_dialog::Suggestion;
     use crate::windows::worker::Pixels;
@@ -292,6 +334,17 @@ mod tests {
         let png = Arc::new(vec![0; 8]);
         let path = PathBuf::from(format!(r"C:\Users\Ada\Pictures\notes {job}.png"));
         Unsaved::Encoded { job, png, path }
+    }
+
+    fn time() -> LocalTime {
+        LocalTime {
+            year: 2026,
+            month: 1,
+            day: 2,
+            hour: 3,
+            minute: 4,
+            second: 5,
+        }
     }
 
     fn image() -> Unsaved {
@@ -305,14 +358,7 @@ mod tests {
                 rect: Rect::default(),
                 origin: Origin::Region,
                 unsaved,
-                time: LocalTime {
-                    year: 2026,
-                    month: 1,
-                    day: 2,
-                    hour: 3,
-                    minute: 4,
-                    second: 5,
-                },
+                time: time(),
                 previous: HWND::default(),
             },
             suggestion: Suggestion {
@@ -357,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_taken_meanwhile_is_asked_again_over_the_pin_it_saves() {
+    fn a_name_taken_meanwhile_is_asked_again_over_and_for_the_pin_it_saves() {
         let pin = Rect {
             left: 100,
             top: 50,
@@ -365,12 +411,34 @@ mod tests {
             bottom: 1490,
         };
         let path = PathBuf::from(r"C:\Users\Ada\Pictures\notes.png");
-        let again = asked_again(&path, pin, Origin::Pin);
-        assert_eq!(again.over, Some(pin));
-        assert_eq!(again.name, "notes.png");
-        assert_eq!(again.folder, Some(PathBuf::from(r"C:\Users\Ada\Pictures")));
-        assert_eq!(again.usual_folder, None);
+        let png = Arc::new(vec![0; 8]);
+        let origin = (pin, Origin::Pin(7));
+        let Waiting {
+            pending,
+            suggestion,
+        } = again(1, png, path.clone(), time(), origin);
+        assert!(pending.saves_pin(7));
+        assert!(!pending.saves_pin(8));
+        assert_eq!(suggestion.over, Some(pin));
+        assert_eq!(suggestion.name, "notes.png");
+        assert_eq!(
+            suggestion.folder,
+            Some(PathBuf::from(r"C:\Users\Ada\Pictures"))
+        );
+        assert_eq!(suggestion.usual_folder, None);
         assert_eq!(asked_again(&path, pin, Origin::Region).over, None);
         assert_eq!(asked_again(&path, pin, Origin::Picture).over, None);
+        assert!(!waiting(encoded(1)).pending.saves_pin(7));
+    }
+
+    #[test]
+    fn the_focus_goes_back_to_the_pin_as_it_is_when_its_dialog_answers() {
+        let before = HWND(std::ptr::without_provenance_mut(0x10));
+        let pin = HWND(std::ptr::without_provenance_mut(0x20));
+        let shown = |id| (id == 7).then_some(pin);
+        assert_eq!(back_to(Origin::Pin(7), HWND::default(), shown), pin);
+        assert_eq!(back_to(Origin::Pin(8), before, shown), HWND::default());
+        assert_eq!(back_to(Origin::Region, before, shown), before);
+        assert_eq!(back_to(Origin::Picture, before, shown), before);
     }
 }

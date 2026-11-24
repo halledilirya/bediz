@@ -126,6 +126,10 @@ impl Recording {
         self.controls.reveal()
     }
 
+    pub fn bar_owns(&self, window: HWND) -> bool {
+        self.controls.owns(window)
+    }
+
     pub fn timer(&self) -> Option<HANDLE> {
         self.timer.as_ref().map(Timer::handle)
     }

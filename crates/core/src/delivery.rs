@@ -1,5 +1,6 @@
-//! Copying and saving a capture: what was asked, which copy may reach the clipboard last, the
-//! errors either can meet, and the report that turns their results into notices.
+//! Copying and saving a capture: what was asked, which copy may reach the clipboard last, whether
+//! a pin copied again must be copied, the errors either can meet, and the report of what is still
+//! under way, what was done and the notices for it.
 
 use thiserror::Error;
 
@@ -48,6 +49,55 @@ impl CopyOrder {
         let ticket = self.upcoming();
         self.accept(ticket);
         ticket
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyAgain {
+    Make,
+    Confirm,
+    Leave,
+}
+
+// Left out only while the clipboard is sure to end with this pin, so the last copy asked wins.
+pub fn copy_again(
+    waiting: impl IntoIterator<Item = u64>,
+    order: &CopyOrder,
+    held: bool,
+    just_done: bool,
+) -> CopyAgain {
+    if waiting.into_iter().any(|ticket| order.is_latest(ticket)) {
+        return CopyAgain::Leave;
+    }
+    match (held, just_done) {
+        (true, true) => CopyAgain::Leave,
+        (true, false) => CopyAgain::Confirm,
+        (false, _) => CopyAgain::Make,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PinCopy {
+    pub pin: u64,
+    pub ticket: u64,
+    pub changes: u32,
+    pub kept_out_of_history: bool,
+}
+
+impl PinCopy {
+    // Zero is the count Windows gives a process kept from the clipboard, so it proves nothing.
+    pub fn still_holds(
+        &self,
+        pin: u64,
+        order: &CopyOrder,
+        changes: u32,
+        kept_out_of_history: bool,
+    ) -> bool {
+        self.changes != 0
+            && self.pin == pin
+            && order.is_latest(self.ticket)
+            && self.changes == changes
+            && self.kept_out_of_history == kept_out_of_history
     }
 }
 
@@ -189,6 +239,20 @@ impl Report {
             || !(matches!(self.copy, Part::Waiting) || matches!(self.save, Part::Waiting))
     }
 
+    pub fn waiting(&self) -> Delivery {
+        Delivery {
+            copy: matches!(self.copy, Part::Waiting),
+            save: matches!(self.save, Part::Waiting),
+        }
+    }
+
+    pub fn done(&self) -> Delivery {
+        Delivery {
+            copy: self.failed.is_none() && matches!(self.copy, Part::Done),
+            save: self.failed.is_none() && matches!(self.save, Part::Done),
+        }
+    }
+
     pub fn notices(&self) -> Vec<Notice> {
         if let Some(error) = &self.failed {
             return vec![Notice::DeliveryFailed(error.clone())];
@@ -218,6 +282,79 @@ mod tests {
         let ticket = order.upcoming();
         order.accept(ticket);
         ticket
+    }
+
+    fn copy_of(pin: u64, order: &mut CopyOrder) -> PinCopy {
+        PinCopy {
+            pin,
+            ticket: order.reserve(),
+            changes: 40,
+            kept_out_of_history: false,
+        }
+    }
+
+    const NOTHING: Delivery = Delivery {
+        copy: false,
+        save: false,
+    };
+
+    #[test]
+    fn a_report_tells_what_it_still_waits_for_and_what_was_done() {
+        let mut copy = Report::new(Delivery::COPY);
+        assert_eq!(copy.waiting(), Delivery::COPY);
+        copy.copied(Ok(()));
+        assert_eq!(copy.waiting(), NOTHING);
+        assert_eq!(copy.done(), Delivery::COPY);
+        let mut both = Report::new(Delivery::COPY_AND_SAVE);
+        both.superseded();
+        both.saved(Err(SaveError::DiskFull));
+        assert_eq!(both.done(), NOTHING);
+        let mut unread = Report::new(Delivery::SAVE);
+        unread.failed(DeliveryError::Busy);
+        assert_eq!(unread.done(), NOTHING);
+    }
+
+    #[test]
+    fn a_pin_asked_again_after_another_copy_is_copied_while_its_first_still_encodes() {
+        let mut order = CopyOrder::default();
+        let first = order.reserve();
+        assert_eq!(copy_again([first], &order, false, false), CopyAgain::Leave);
+        order.reserve();
+        assert_eq!(copy_again([first], &order, false, false), CopyAgain::Make);
+    }
+
+    #[test]
+    fn a_pin_copied_again_while_its_checkmark_shows_is_copied_once_the_clipboard_changed() {
+        let mut order = CopyOrder::default();
+        let copy = copy_of(3, &mut order);
+        let held = copy.still_holds(3, &order, 40, false);
+        assert_eq!(copy_again([], &order, held, true), CopyAgain::Leave);
+        assert_eq!(copy_again([], &order, held, false), CopyAgain::Confirm);
+        let elsewhere = copy.still_holds(3, &order, 41, false);
+        assert_eq!(copy_again([], &order, elsewhere, true), CopyAgain::Make);
+        order.reserve();
+        let other_pin = copy.still_holds(3, &order, 40, false);
+        assert_eq!(copy_again([], &order, other_pin, true), CopyAgain::Make);
+    }
+
+    #[test]
+    fn a_pin_copied_again_is_still_on_the_clipboard_while_nothing_changed_it() {
+        let mut order = CopyOrder::default();
+        let copy = copy_of(3, &mut order);
+        assert!(copy.still_holds(3, &order, 40, false));
+        assert!(!copy.still_holds(4, &order, 40, false));
+        assert!(!copy.still_holds(3, &order, 41, false));
+        let unknown = PinCopy { changes: 0, ..copy };
+        assert!(!unknown.still_holds(3, &order, 0, false));
+    }
+
+    #[test]
+    fn a_copy_asked_for_since_or_a_new_history_setting_copies_the_pin_again() {
+        let mut order = CopyOrder::default();
+        let copy = copy_of(3, &mut order);
+        assert!(!copy.still_holds(3, &order, 40, true));
+        order.reserve();
+        assert!(!copy.still_holds(3, &order, 40, false));
     }
 
     #[test]

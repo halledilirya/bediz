@@ -97,6 +97,7 @@ pin-zoom-in = 放大
 pin-zoom-out = 缩小
 pin-actual-size = 实际大小
 pin-fit-monitor = 适应显示器
+pin-more = 更多选项
 pin-opacity = 不透明度
 pin-percent = { $percent }%
 pin-close = 关闭

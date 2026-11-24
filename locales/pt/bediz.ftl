@@ -97,6 +97,7 @@ pin-zoom-in = Ampliar
 pin-zoom-out = Reduzir
 pin-actual-size = Tamanho real
 pin-fit-monitor = Ajustar ao monitor
+pin-more = Mais opções
 pin-opacity = Opacidade
 pin-percent = { $percent }%
 pin-close = Fechar

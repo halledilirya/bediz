@@ -29,7 +29,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use bediz_core::capture::Allocation;
-use bediz_core::delivery::{CopyOrder, Delivery};
+use bediz_core::delivery::{CopyOrder, Delivery, PinCopy};
 use bediz_core::file_name::Pattern;
 use windows::Win32::Foundation::HINSTANCE;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
@@ -114,6 +114,7 @@ struct Runtime {
     worker: Option<Worker>,
     copies: CopyOrder,
     clipboard: Option<PendingCopy>,
+    pin_copy: Option<PinCopy>,
     deliveries: u64,
     reports: Vec<Tracked>,
     label: Option<LabelWindow>,
@@ -219,6 +220,7 @@ impl Runtime {
             worker: None,
             copies: CopyOrder::default(),
             clipboard: None,
+            pin_copy: None,
             deliveries: 0,
             reports: Vec::new(),
             label: None,

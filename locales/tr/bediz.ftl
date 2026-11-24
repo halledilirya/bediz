@@ -97,6 +97,7 @@ pin-zoom-in = Yakınlaştır
 pin-zoom-out = Uzaklaştır
 pin-actual-size = Gerçek boyut
 pin-fit-monitor = Monitöre sığdır
+pin-more = Diğer seçenekler
 pin-opacity = Opaklık
 pin-percent = %{ $percent }
 pin-close = Kapat

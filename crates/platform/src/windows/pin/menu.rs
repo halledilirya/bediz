@@ -1,7 +1,7 @@
-//! A pin's own menu: copying and saving it, its zoom and opacity, closing it, and hiding or closing
-//! every pin.
+//! A pin's own menu, opened where it was asked or beside the pin's button: copying and saving it,
+//! its zoom and opacity, closing it, and hiding or closing every pin.
 
-use bediz_core::geometry::Point;
+use bediz_core::geometry::{Point, Rect};
 use bediz_core::pin::OPACITIES;
 use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 use windows::core::Result;
@@ -23,6 +23,12 @@ const FILL: usize = 10;
 const OPACITY: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    At(Point),
+    Beside(Rect),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
     Copy,
     Save,
@@ -37,7 +43,7 @@ pub enum Choice {
     CloseAll,
 }
 
-pub fn choose(pin: &Pin, at: Point, texts: &MenuTexts) -> Result<Option<Choice>> {
+pub fn choose(pin: &Pin, place: Place, texts: &MenuTexts) -> Result<Option<Choice>> {
     let (pins, look, owner) = (&texts.pins, pin.look(), pin.window());
     let menu = OwnedMenu::popup()?;
     menu.item(COPY, &texts.copy, "Ctrl+C", true)?;
@@ -71,7 +77,11 @@ pub fn choose(pin: &Pin, at: Point, texts: &MenuTexts) -> Result<Option<Choice>>
     menu.item(CLOSE_ALL, &pins.close_all, "", true)?;
     // A menu whose owner is not the foreground window stays open after a click elsewhere.
     let _ = unsafe { SetForegroundWindow(owner) };
-    Ok(choice(menu.track(owner, at, texts.right_to_left)))
+    let chosen = match place {
+        Place::At(at) => menu.track(owner, at, texts.right_to_left),
+        Place::Beside(button) => menu.track_beside(owner, button, texts.right_to_left),
+    };
+    Ok(choice(chosen))
 }
 
 fn choice(id: i32) -> Option<Choice> {

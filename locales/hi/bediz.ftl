@@ -97,6 +97,7 @@ pin-zoom-in = ज़ूम इन
 pin-zoom-out = ज़ूम आउट
 pin-actual-size = वास्तविक आकार
 pin-fit-monitor = मॉनिटर में फ़िट करें
+pin-more = अधिक विकल्प
 pin-opacity = अपारदर्शिता
 pin-percent = { $percent }%
 pin-close = बंद करें

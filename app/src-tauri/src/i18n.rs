@@ -98,6 +98,7 @@ impl Texts {
             zoom_out: self.get("pin-zoom-out"),
             actual_size: self.get("pin-actual-size"),
             fit_monitor: self.get("pin-fit-monitor"),
+            more: self.get("pin-more"),
             opacity: self.get("pin-opacity"),
             percent: self.template("pin-percent", &[("percent", PinTexts::PERCENT)]),
             close: self.get("pin-close"),
@@ -241,7 +242,7 @@ mod tests {
         include_str!("../../src/gif.ts"),
     ];
 
-    const USED: [&str; 108] = [
+    const USED: [&str; 109] = [
         "settings-title",
         "gif-title",
         "tray-record",
@@ -345,6 +346,7 @@ mod tests {
         "pin-zoom-out",
         "pin-actual-size",
         "pin-fit-monitor",
+        "pin-more",
         "pin-opacity",
         "pin-percent",
         "pin-close",

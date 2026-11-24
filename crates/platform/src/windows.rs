@@ -18,6 +18,7 @@ mod hotkey;
 mod ime;
 mod label_window;
 mod language;
+mod layered;
 mod marking;
 mod memory;
 mod menu_capture;

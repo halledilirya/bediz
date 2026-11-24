@@ -3,7 +3,7 @@
 
 mod pin;
 
-pub use pin::take_pin_events;
+pub use pin::{hear_leave, take_pin_events};
 
 use std::cell::Cell;
 use std::panic::AssertUnwindSafe;
@@ -20,12 +20,12 @@ use windows::Win32::System::SystemServices::MK_LBUTTON;
 use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, WM_MOUSELEAVE};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CS_DBLCLKS, DefWindowProcW, DestroyWindow, EndMenu, HTCLIENT, HTTRANSPARENT,
-    IDC_CROSS, IDC_SIZEALL, LoadCursorW, MA_NOACTIVATE, RegisterClassExW, SetCursor, WM_APP,
-    WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DRAWITEM, WM_ERASEBKGND, WM_GETOBJECT, WM_HOTKEY, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-    WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE,
-    WNDCLASSEXW,
+    IDC_ARROW, IDC_CROSS, IDC_SIZEALL, LoadCursorW, MA_NOACTIVATE, RegisterClassExW, SetCursor,
+    WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DRAWITEM, WM_ERASEBKGND, WM_GETOBJECT, WM_HOTKEY, WM_IME_COMPOSITION,
+    WM_IME_ENDCOMPOSITION, WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WNDCLASSEXW,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
@@ -44,6 +44,7 @@ pub const BORDER_CLASS: PCWSTR = w!("BedizRecordingBorder");
 pub const DASHED_BORDER_CLASS: PCWSTR = w!("BedizLockedAreaBorder");
 pub const CONTROLS_CLASS: PCWSTR = w!("BedizRecordingControls");
 pub const PIN_CLASS: PCWSTR = w!("BedizPin");
+pub const PIN_BUTTON_CLASS: PCWSTR = w!("BedizPinButton");
 
 thread_local! {
     static DISPLAY_CHANGED: Cell<bool> = const { Cell::new(false) };
@@ -166,7 +167,16 @@ pub fn register(instance: HINSTANCE) -> Result<()> {
         lpszClassName: PIN_CLASS,
         ..Default::default()
     };
-    register_class(&pin)
+    register_class(&pin)?;
+    let button = WNDCLASSEXW {
+        cbSize: size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(pin::button_procedure),
+        hInstance: instance,
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }?,
+        lpszClassName: PIN_BUTTON_CLASS,
+        ..Default::default()
+    };
+    register_class(&button)
 }
 
 fn register_class(class: &WNDCLASSEXW) -> Result<()> {

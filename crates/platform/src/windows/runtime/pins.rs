@@ -53,6 +53,13 @@ impl Pins {
             .map(Pin::id)
     }
 
+    pub(super) fn id_of_button(&self, window: HWND) -> Option<u64> {
+        self.pins
+            .iter()
+            .find(|pin| pin.button_window() == window)
+            .map(Pin::id)
+    }
+
     fn with_any_pin<T>(
         &mut self,
         id: u64,
@@ -403,7 +410,7 @@ impl Runtime {
     }
 
     pub(super) fn repaint_pins(&mut self) {
-        self.for_shown_pins(|pin, devices| pin.repaint_border(devices));
+        self.for_shown_pins(|pin, devices| pin.repaint(devices));
     }
 
     fn for_shown_pins(&mut self, act: impl Fn(&mut Pin, &Devices) -> Result<()>) {

@@ -1,15 +1,16 @@
-//! Puts images, colours, GIFs, typed text and text read from the screen, all of it or the words
-//! chosen, on the clipboard in the order they were asked for, retrying while it is busy, and
-//! reports how each copy ended.
+//! Puts images, colours, GIFs, typed text and text read from the screen on the clipboard in the
+//! order they were asked for, retrying while it is busy, reports how each copy ended, and knows
+//! when a pin's last copy is still there.
 
 use std::path::Path;
 
-use bediz_core::delivery::{CopyError, Report};
+use bediz_core::delivery::{CopyError, PinCopy, Report};
 use bediz_core::geometry::{Point, Rect};
 use bediz_core::image::hex_colour;
 use bediz_core::notice::Notice;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
+use super::delivery::Origin;
 use super::reading::Asked;
 use super::{CLIPBOARD_TIMER, Runtime};
 use crate::event::{Event, GifEvent};
@@ -127,6 +128,7 @@ impl Runtime {
         match placed {
             Ok(Placed::Done) => {
                 self.stop_clipboard_timer();
+                self.pin_copy = self.pin_copy_placed(pending.ticket, &pending.copied);
                 self.copy_settled(pending.copied, Ok(()));
             }
             Ok(Placed::Changed) => {
@@ -179,6 +181,34 @@ impl Runtime {
             attempts: 0,
         });
         self.retry_clipboard();
+    }
+
+    pub(super) fn holds_pin_copy(&self, pin: u64) -> bool {
+        self.pin_copy.is_some_and(|copy| {
+            copy.still_holds(
+                pin,
+                &self.copies,
+                clipboard::changes(),
+                self.keep_out_of_history,
+            )
+        })
+    }
+
+    // The owner is read last, so another app copying in between is never taken for Bediz's copy.
+    fn pin_copy_placed(&self, ticket: u64, copied: &Copied) -> Option<PinCopy> {
+        let Copied::Image { job } = copied else {
+            return None;
+        };
+        let Some((_, Origin::Pin(pin))) = self.origin_of(*job) else {
+            return None;
+        };
+        let changes = clipboard::changes();
+        clipboard::owned_by(self.window.0).then_some(PinCopy {
+            pin,
+            ticket,
+            changes,
+            kept_out_of_history: self.keep_out_of_history,
+        })
     }
 
     fn copy_settled(&mut self, copied: Copied, result: Result<(), CopyError>) {

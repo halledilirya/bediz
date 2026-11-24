@@ -97,6 +97,7 @@ pin-zoom-in = 확대
 pin-zoom-out = 축소
 pin-actual-size = 실제 크기
 pin-fit-monitor = 모니터에 맞추기
+pin-more = 추가 옵션
 pin-opacity = 불투명도
 pin-percent = { $percent }%
 pin-close = 닫기

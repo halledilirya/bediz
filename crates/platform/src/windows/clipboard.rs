@@ -11,8 +11,9 @@ use bediz_core::image::Image;
 use windows::Win32::Foundation::{E_OUTOFMEMORY, GlobalFree, HANDLE, HGLOBAL, HWND, POINT};
 use windows::Win32::Graphics::Gdi::{BI_BITFIELDS, BITMAPV5HEADER, LCS_GM_IMAGES};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
-    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner,
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
@@ -148,6 +149,10 @@ const PASTED_UNITS: usize = 10_000;
 
 pub fn changes() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
+}
+
+pub fn owned_by(window: HWND) -> bool {
+    unsafe { GetClipboardOwner() }.is_ok_and(|owner| owner == window)
 }
 
 pub fn place(
