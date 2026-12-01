@@ -37,6 +37,7 @@ pub enum Command {
     RecordHotkey(bool),
     SetAllocation(Allocation),
     SetWindowDetection(bool),
+    SetWindowTransparency(bool),
     SetEnter(Delivery),
     SetSaving {
         folder: Option<PathBuf>,
@@ -148,6 +149,7 @@ pub struct MenuTexts {
     pub text_copied: String,
     pub join_lines: String,
     pub keep_indentation: String,
+    pub transparent_background: String,
     pub whole_monitor: String,
     pub last_region: String,
     pub cancel: String,
@@ -310,6 +312,7 @@ pub enum Event {
     HotkeyWhileRecording(Shortcut),
     LastRegion(Rect),
     TextLayout(Layout),
+    WindowTransparency(bool),
     StartWithWindows {
         on: bool,
         request: u64,

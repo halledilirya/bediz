@@ -1,6 +1,6 @@
 //! One selection on the overlays, for a screenshot, a recording or an opened picture: turns the
 //! mouse and keys into the selection, its marks, the words chosen in it, the window under the
-//! pointer and the action chosen, and redraws.
+//! pointer or the one clicked and the action chosen, and redraws.
 
 mod keys;
 mod live;
@@ -33,10 +33,10 @@ use super::cursor;
 use super::marking::{Decor, Marking};
 use super::overlay::View;
 use super::scene::Scene;
-use super::window_list::WindowList;
+use super::window_list::{Listed, WindowList};
 use keys::is_down;
 use live::LiveFrames;
-use pointer::{Click, Hovering};
+use pointer::{Chosen, Click, Hovering};
 use words::Words;
 
 const HANDLES_REACH: i32 = 32;
@@ -94,6 +94,7 @@ pub struct Session {
     purpose: Purpose,
     selection: Option<Selection>,
     click: Option<Click>,
+    chosen: Option<Chosen>,
     beside: Option<Point>,
     pointer: Option<Point>,
     hovering: Hovering,
@@ -125,6 +126,7 @@ impl Session {
             purpose,
             selection: None,
             click: None,
+            chosen: None,
             beside: None,
             pointer,
             hovering: Hovering::default(),
@@ -157,6 +159,10 @@ impl Session {
         self.purpose
     }
 
+    pub fn enter(&self) -> Delivery {
+        self.enter
+    }
+
     pub fn repaint(
         &mut self,
         scene: &Scene,
@@ -178,10 +184,25 @@ impl Session {
     }
 
     pub fn settled(&self) -> Option<Rect> {
-        if self.click.is_some() || self.is_dragging() {
+        if self.reshaping() {
             return None;
         }
         self.selected()
+    }
+
+    pub fn reshaping(&self) -> bool {
+        self.click.is_some() || self.is_dragging()
+    }
+
+    // Once reshaped, the selection is no longer the window, and its outline must not cut it.
+    pub fn window(&self) -> Option<Listed> {
+        let chosen = self.chosen?;
+        (self.settled() == Some(chosen.selected)).then_some(chosen.window)
+    }
+
+    // Coming back to the window's place later would pair the frozen screen with a newer frame.
+    pub fn forget_moved_window(&mut self) {
+        self.chosen = kept_choice(self.chosen, self.selected(), self.reshaping());
     }
 
     pub fn handle(
@@ -289,12 +310,12 @@ impl Session {
     }
 
     pub fn select_whole_monitor(&mut self, scene: &Scene, at: Point) {
-        (self.click, self.beside) = (None, None);
+        (self.click, self.chosen, self.beside) = (None, None, None);
         self.selection = Selection::whole_monitor(scene.monitor_rects(), at);
     }
 
     pub fn select_region(&mut self, scene: &Scene, region: Rect) {
-        (self.click, self.beside) = (None, None);
+        (self.click, self.chosen, self.beside) = (None, None, None);
         self.selection = Selection::restore(scene.monitor_rects(), region);
     }
 
@@ -319,11 +340,12 @@ impl Session {
         let marks = self.marking.version();
         let selection = self.selected();
         let highlight = match (&self.click, selection) {
-            (Some(click), _) => Some(click.window),
+            (Some(click), _) => Some(click.window.rect),
             (None, None) => self
                 .pointer
                 .zip(windows)
-                .and_then(|(pointer, windows)| windows.window_at(pointer)),
+                .and_then(|(pointer, windows)| windows.window_at(pointer))
+                .map(|listed| listed.rect),
             (None, Some(_)) => None,
         };
         let labelled = selection.or(highlight).and_then(|rect| {
@@ -427,6 +449,10 @@ fn label_monitor(monitors: &[Rect], rect: Rect) -> Option<usize> {
         })
 }
 
+fn kept_choice(chosen: Option<Chosen>, selected: Option<Rect>, reshaping: bool) -> Option<Chosen> {
+    chosen.filter(|chosen| reshaping || selected == Some(chosen.selected))
+}
+
 #[cfg(test)]
 mod tests {
     use bediz_core::markup::composition::Composition;
@@ -466,6 +492,26 @@ mod tests {
         let reached = unclipped_area(&markup).map(|area| area.right);
         assert!(reached.is_some_and(|right| right >= full_width));
         assert!(shows_marks(RIGHT, None, unclipped_area(&markup)));
+    }
+
+    #[test]
+    fn a_clicked_window_lasts_through_a_release_in_place_but_not_a_move_and_back() {
+        let window = Listed {
+            rect: LEFT,
+            handle: HWND::default(),
+        };
+        let chosen = Some(Chosen {
+            window,
+            selected: LEFT,
+        });
+        let moved = Rect::new(1, 0, 1921, 1080);
+        assert_eq!(kept_choice(chosen, Some(LEFT), true), chosen);
+        assert_eq!(kept_choice(chosen, Some(moved), true), chosen);
+        assert_eq!(kept_choice(chosen, Some(LEFT), false), chosen);
+        let nudged = kept_choice(chosen, Some(moved), false);
+        assert_eq!(nudged, None);
+        assert_eq!(kept_choice(nudged, Some(LEFT), false), None);
+        assert_eq!(kept_choice(chosen, None, false), None);
     }
 
     #[test]

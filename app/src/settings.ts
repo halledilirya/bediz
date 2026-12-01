@@ -21,6 +21,7 @@ export interface Settings {
   askAboutHotkey: boolean;
   printScreenYields: boolean;
   detectWindows: boolean;
+  windowTransparency: boolean;
   successLabels: boolean;
   enter: string;
   saveFolder: string | null;
@@ -46,6 +47,7 @@ const SWITCHES = [
   "startWithWindows",
   "askAboutHotkey",
   "detectWindows",
+  "windowTransparency",
   "successLabels",
   "pinsInCaptures",
   "keepOutOfHistory",
@@ -139,6 +141,12 @@ export async function showSettings(
       indentation.disabled = checked("textJoinLines");
     }
   };
+  const showTransparency = (): void => {
+    const transparency = control("windowTransparency");
+    if (transparency instanceof HTMLInputElement) {
+      transparency.disabled = !checked("detectWindows");
+    }
+  };
   const reading: { installed: string[] | null; chosen: string | null } = {
     installed: null,
     chosen: null,
@@ -213,6 +221,7 @@ export async function showSettings(
       gifHotkey: value("gifHotkey") || null,
       askAboutHotkey: checked("askAboutHotkey"),
       detectWindows: checked("detectWindows"),
+      windowTransparency: checked("windowTransparency"),
       successLabels: checked("successLabels"),
       enter: value("enter"),
       pinsInCaptures: checked("pinsInCaptures"),
@@ -246,6 +255,7 @@ export async function showSettings(
         }
       }
       showIndentation();
+      showTransparency();
       reading.chosen = settings.textLanguage;
       showReadingLanguages();
       setValue("language", settings.language ?? "");
@@ -313,6 +323,9 @@ export async function showSettings(
       }
       if (target.name === "textJoinLines") {
         showIndentation();
+      }
+      if (target.name === "detectWindows") {
+        showTransparency();
       }
       if (target.name === "textLanguage") {
         reading.chosen = value("textLanguage") || null;

@@ -27,6 +27,7 @@ pub struct Settings {
     pub ask_about_hotkey: bool,
     pub print_screen_yields: bool,
     pub detect_windows: bool,
+    pub window_transparency: bool,
     pub success_labels: bool,
     pub enter: Enter,
     pub save_folder: Option<PathBuf>,
@@ -99,6 +100,7 @@ impl Default for Settings {
             ask_about_hotkey: true,
             print_screen_yields: false,
             detect_windows: false,
+            window_transparency: true,
             success_labels: false,
             enter: Enter::CopyAndSave,
             save_folder: None,
@@ -207,6 +209,11 @@ impl Settings {
                 &self.detect_windows,
                 &shown.detect_windows,
                 &wanted.detect_windows,
+            ),
+            window_transparency: pick(
+                &self.window_transparency,
+                &shown.window_transparency,
+                &wanted.window_transparency,
             ),
             success_labels: pick(
                 &self.success_labels,
@@ -318,6 +325,7 @@ mod tests {
         assert!(settings.ask_about_hotkey);
         assert!(!settings.print_screen_yields);
         assert!(!settings.detect_windows);
+        assert!(settings.window_transparency);
         assert!(!settings.success_labels);
         assert_eq!(settings.enter.delivery(), Delivery::COPY_AND_SAVE);
         assert_eq!(settings.save_folder, None);
@@ -354,6 +362,7 @@ mod tests {
     fn a_value_that_cannot_be_read_gets_its_default_and_keeps_the_others() {
         for (field, value) in [
             ("detectWindows", r#""yes""#),
+            ("windowTransparency", "1"),
             ("hotkey", r#""Q""#),
             ("gifHotkey", r#""Shift+G""#),
             ("fileName", r#""a/b""#),
@@ -420,6 +429,7 @@ mod tests {
             ask_about_hotkey: false,
             print_screen_yields: true,
             detect_windows: true,
+            window_transparency: false,
             success_labels: false,
             enter: Enter::Copy,
             save_folder: Some(PathBuf::from(r"D:\Captures")),
@@ -456,6 +466,7 @@ mod tests {
         assert!(json.contains(r#""textKeepIndentation": true"#), "{json}");
         assert!(json.contains(r#""textLanguage": "ja-JP""#), "{json}");
         assert!(json.contains(r#""pinsInCaptures": true"#), "{json}");
+        assert!(json.contains(r#""windowTransparency": false"#), "{json}");
         assert_eq!(parse(&json), settings);
     }
 
@@ -522,6 +533,7 @@ mod tests {
             }),
             ask_about_hotkey: false,
             detect_windows: true,
+            window_transparency: false,
             success_labels: true,
             enter: Enter::Save,
             save_folder: Some(PathBuf::from(r"E:\Shots")),

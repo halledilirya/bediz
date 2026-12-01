@@ -267,6 +267,7 @@ mod tests {
             scale: 1.0,
             bounds: Rect::new(0, 0, WIDTH as i32, HEIGHT as i32),
             origin: Point::new(0, 0),
+            checker: None,
         };
         let mut markup = Markup::default();
         stroke(

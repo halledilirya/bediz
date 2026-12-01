@@ -1,6 +1,6 @@
-//! The overlay's menus: the context menu that copies, saves, pins or records the selection, copies
-//! its text and sets how the lines are copied, copies a colour, picks the whole monitor or the last
-//! region, or cancels, and the colour of marks; a pin's menu is built from the same parts.
+//! The overlay's menus, from parts a pin's menu shares: the context menu that copies, saves, pins
+//! or records the selection, copies its text and sets how its lines or a clicked window come out,
+//! copies a colour, picks the whole monitor or last region, or cancels; and the marks' colour.
 
 use bediz_core::delivery::Delivery;
 use bediz_core::geometry::{Point, Rect};
@@ -31,6 +31,7 @@ const COPY_WORDS: usize = 11;
 const JOIN_LINES: usize = 12;
 const KEEP_INDENTATION: usize = 13;
 const PIN: usize = 14;
+const TRANSPARENT_BACKGROUND: usize = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -40,6 +41,7 @@ pub enum Choice {
     ReadText,
     CopyWords,
     Layout(Layout),
+    WindowTransparency(bool),
     Record,
     CopyColour,
     WholeMonitor,
@@ -54,6 +56,7 @@ pub struct Offer {
     pub recording: bool,
     pub picture: bool,
     pub words: Option<Layout>,
+    pub window_transparency: Option<bool>,
 }
 
 pub(super) struct OwnedMenu(HMENU);
@@ -160,14 +163,14 @@ pub fn choose(owner: HWND, at: Point, texts: &MenuTexts, offer: &Offer) -> Resul
             }
         };
         let copy_key = if offer.words.is_some() { "" } else { "Ctrl+C" };
-        menu.item(
-            COPY_AND_SAVE,
-            &texts.copy_and_save,
-            key(Delivery::COPY_AND_SAVE, ""),
-            true,
-        )?;
-        menu.item(COPY, &texts.copy, key(Delivery::COPY, copy_key), true)?;
-        menu.item(SAVE, &texts.save, key(Delivery::SAVE, "Ctrl+S"), true)?;
+        for delivery in in_order(offer.enter) {
+            let (text, own) = match item_for(delivery) {
+                COPY => (&texts.copy, copy_key),
+                SAVE => (&texts.save, "Ctrl+S"),
+                _ => (&texts.copy_and_save, ""),
+            };
+            menu.item(item_for(delivery), text, key(delivery, own), true)?;
+        }
         menu.item(SAVE_AS, &texts.save_as, "Ctrl+Shift+S", true)?;
         menu.item(PIN, &texts.pin, "F3", true)?;
         match offer.words {
@@ -183,6 +186,11 @@ pub fn choose(owner: HWND, at: Point, texts: &MenuTexts, offer: &Offer) -> Resul
                 )?;
             }
             None => menu.item(READ_TEXT, &texts.read_text, "O", true)?,
+        }
+        if let Some(transparent) = offer.window_transparency {
+            menu.separator()?;
+            let text = &texts.transparent_background;
+            menu.add(TRANSPARENT_BACKGROUND, text, true, transparent)?;
         }
         menu.separator()?;
         if !offer.picture {
@@ -202,7 +210,26 @@ pub fn choose(owner: HWND, at: Point, texts: &MenuTexts, offer: &Offer) -> Resul
     menu.separator()?;
     menu.item(CANCEL, &texts.cancel, "Esc", true)?;
     let chosen = menu.track(owner, at, texts.right_to_left);
-    Ok(choice(chosen, offer.words.unwrap_or_default()))
+    let shown = Shown {
+        layout: offer.words.unwrap_or_default(),
+        transparent: offer.window_transparency.unwrap_or_default(),
+    };
+    Ok(choice(chosen, shown))
+}
+
+#[derive(Clone, Copy, Default)]
+struct Shown {
+    layout: Layout,
+    transparent: bool,
+}
+
+// Windows puts the default command first, so the action Enter does leads and the rest keep order.
+fn in_order(enter: Delivery) -> [Delivery; 3] {
+    match enter {
+        Delivery::COPY => [Delivery::COPY, Delivery::COPY_AND_SAVE, Delivery::SAVE],
+        Delivery::SAVE => [Delivery::SAVE, Delivery::COPY_AND_SAVE, Delivery::COPY],
+        _ => [Delivery::COPY_AND_SAVE, Delivery::COPY, Delivery::SAVE],
+    }
 }
 
 pub fn choose_colour(
@@ -259,7 +286,8 @@ fn item_for(delivery: Delivery) -> usize {
     }
 }
 
-fn choice(id: i32, layout: Layout) -> Option<Choice> {
+fn choice(id: i32, shown: Shown) -> Option<Choice> {
+    let layout = shown.layout;
     match usize::try_from(id).ok()? {
         COPY_AND_SAVE => Some(Choice::Deliver(Delivery::COPY_AND_SAVE)),
         COPY => Some(Choice::Deliver(Delivery::COPY)),
@@ -276,6 +304,7 @@ fn choice(id: i32, layout: Layout) -> Option<Choice> {
             keep_indentation: !layout.keep_indentation,
             ..layout
         })),
+        TRANSPARENT_BACKGROUND => Some(Choice::WindowTransparency(!shown.transparent)),
         RECORD => Some(Choice::Record),
         COPY_COLOUR => Some(Choice::CopyColour),
         WHOLE_MONITOR => Some(Choice::WholeMonitor),
@@ -291,8 +320,8 @@ mod tests {
 
     #[test]
     fn a_closed_menu_chooses_nothing() {
-        assert_eq!(choice(0, Layout::default()), None);
-        assert_eq!(choice(-1, Layout::default()), None);
+        assert_eq!(choice(0, Shown::default()), None);
+        assert_eq!(choice(-1, Shown::default()), None);
         assert_eq!(swatch_for(0), None);
         assert_eq!(swatch_for(-1), None);
     }
@@ -313,6 +342,31 @@ mod tests {
     }
 
     #[test]
+    fn the_action_enter_does_comes_first_and_the_others_keep_their_order() {
+        let (both, copy, save) = (Delivery::COPY_AND_SAVE, Delivery::COPY, Delivery::SAVE);
+        assert_eq!(in_order(both), [both, copy, save]);
+        assert_eq!(in_order(copy), [copy, both, save]);
+        assert_eq!(in_order(save), [save, both, copy]);
+    }
+
+    #[test]
+    fn the_transparent_background_item_turns_the_setting_over() {
+        let shown = |transparent: bool| Shown {
+            transparent,
+            ..Shown::default()
+        };
+        let item = TRANSPARENT_BACKGROUND as i32;
+        assert_eq!(
+            choice(item, shown(true)),
+            Some(Choice::WindowTransparency(false))
+        );
+        assert_eq!(
+            choice(item, shown(false)),
+            Some(Choice::WindowTransparency(true))
+        );
+    }
+
+    #[test]
     fn an_item_without_a_key_shows_no_tab() {
         assert_eq!(label("Copy", "Ctrl+C"), "Copy\tCtrl+C");
         assert_eq!(label("Copy and save", ""), "Copy and save");
@@ -328,7 +382,7 @@ mod tests {
 
     #[test]
     fn every_item_maps_to_its_choice() {
-        let chosen = |id: usize| choice(id as i32, Layout::default());
+        let chosen = |id: usize| choice(id as i32, Shown::default());
         assert_eq!(chosen(COPY), Some(Choice::Deliver(Delivery::COPY)));
         assert_eq!(chosen(LAST_REGION), Some(Choice::LastRegion));
         assert_eq!(chosen(CANCEL), Some(Choice::Cancel));
@@ -344,15 +398,19 @@ mod tests {
             join_lines: true,
             keep_indentation: true,
         };
+        let shown = Shown {
+            layout: joined,
+            ..Shown::default()
+        };
         assert_eq!(
-            choice(JOIN_LINES as i32, joined),
+            choice(JOIN_LINES as i32, shown),
             Some(Choice::Layout(Layout {
                 join_lines: false,
                 keep_indentation: true,
             }))
         );
         assert_eq!(
-            choice(KEEP_INDENTATION as i32, Layout::default()),
+            choice(KEEP_INDENTATION as i32, Shown::default()),
             Some(Choice::Layout(Layout {
                 join_lines: false,
                 keep_indentation: true,

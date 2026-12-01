@@ -7,7 +7,7 @@ use bediz_core::image::Image;
 use bediz_core::markup::effect::{self, Effect};
 use bediz_core::markup::{Mark, Shape};
 use windows::Win32::Foundation::E_FAIL;
-use windows::Win32::Graphics::Direct2D::ID2D1Image;
+use windows::Win32::Graphics::Direct2D::{D2D1_PRIMITIVE_BLEND_COPY, ID2D1Image};
 use windows::core::{Error, Result};
 use windows_numerics::Matrix3x2;
 
@@ -137,9 +137,13 @@ fn layer(
             let Some(made) = made else {
                 return Ok(());
             };
-            let bitmap = gpu.memory_bitmap(&made.image)?;
+            let bitmap = gpu.see_through_bitmap(&made.image)?;
             let blurred = matches!(mark.shape, Shape::Blur(..));
+            // An effect holds all that lay under it, see-through parts too, so it replaces them.
+            let blend = unsafe { gpu.canvas.GetPrimitiveBlend() };
+            unsafe { gpu.canvas.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY) };
             ink.picture(&bitmap, made.area, smooth && blurred);
+            unsafe { gpu.canvas.SetPrimitiveBlend(blend) };
             Ok(())
         }
         _ => ink.mark(mark),

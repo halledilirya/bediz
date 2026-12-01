@@ -1,4 +1,5 @@
-//! Performance-counter timing, the age of a window message and the local time for file names.
+//! Performance-counter timing, also as WinRT stamps it on a captured frame, the age of a window
+//! message and the local time for file names.
 
 use std::time::Duration;
 
@@ -35,6 +36,13 @@ impl Clock {
     pub fn since(&self, start: Tick) -> Duration {
         duration_from_ticks(self.now().0.saturating_sub(start.0), self.frequency)
     }
+
+    // WinRT gives this counter's time in a TimeSpan, which counts 100 ns units.
+    pub fn span_since(&self, start: Tick, span: i64) -> Option<Duration> {
+        let span = u64::try_from(span).ok().filter(|span| *span > 0)?;
+        let start = duration_from_ticks(start.0, self.frequency);
+        Duration::from_nanos(span.checked_mul(100)?).checked_sub(start)
+    }
 }
 
 pub fn message_age(message_time: u32) -> Duration {
@@ -52,5 +60,25 @@ pub fn local_time() -> LocalTime {
         hour: byte(time.wHour),
         minute: byte(time.wMinute),
         second: byte(time.wSecond),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_stamp_counts_from_the_start_and_none_comes_from_before_it() {
+        let clock = Clock {
+            frequency: 10_000_000,
+        };
+        let start = Tick(50_000_000);
+        let since = |span| clock.span_since(start, span);
+        assert_eq!(since(51_200_000), Some(Duration::from_millis(120)));
+        assert_eq!(since(50_000_000), Some(Duration::ZERO));
+        assert_eq!(since(49_999_999), None);
+        assert_eq!(since(0), None);
+        assert_eq!(since(-1), None);
+        assert_eq!(since(i64::MAX), None);
     }
 }

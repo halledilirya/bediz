@@ -60,6 +60,7 @@ overlay-qrs-copied =
     { $content }
 overlay-menu-join-lines = 行をつなげる
 overlay-menu-keep-indentation = インデントを保つ
+overlay-menu-transparent-background = 背景を透明にする
 overlay-text-not-found = 選択範囲にテキストも QR コードも見つかりませんでした。
 overlay-text-no-language = テキストを読み取れる言語が Windows にインストールされていません。設定 › 時刻と言語 › 言語と地域 で追加してください。
 overlay-text-language-missing = テキストの読み取りに選んだ言語が Windows にインストールされていません。Bediz の設定でほかの言語を選ぶか、設定 › 時刻と言語 › 言語と地域 で追加してください。
@@ -226,6 +227,9 @@ settings-section-selecting = 選択
 settings-detect-windows = ポインターの下にあるウィンドウを強調表示する
     .keywords = ウィンドウ検出, ウィンドウの検出, クリック, ウィンドウを選択
 settings-detect-windows-detail = クリックするとそのウィンドウを選択します。オフのときはクリックしても何も選択されないので、ドラッグして選択します。
+settings-window-transparency = クリックで選んだウィンドウの背景を透明にする
+    .keywords = 角丸, 丸い角, 透明, PNG, アルファ, ウィンドウのスクリーンショット
+settings-window-transparency-detail = Bediz がそのウィンドウだけを取り込めるときは、クリックで選んだウィンドウは角の丸みを保ち、その後ろにあったものは含まれません。PNG ではなくビットマップを貼り付けるアプリでは、その部分が白になります。
 settings-success-labels = 「コピーしました」と「保存しました」を表示する
     .keywords = 通知, ラベル, メッセージ, 確認, トースト
 settings-success-labels-detail = 選択範囲があった場所に短い通知を表示します。エラーは常に表示されます。

@@ -200,14 +200,29 @@ impl Painter<'_> {
             .map(|(_, bitmap)| bitmap.clone());
         let bitmap = match found {
             Some(bitmap) => bitmap,
-            None => match self.gpu.memory_bitmap(&preview.effect.image) {
-                Ok(bitmap) => {
-                    previews.push((preview.stamp, bitmap.clone()));
-                    bitmap
-                }
-                Err(_) => return,
-            },
+            None => {
+                let image = &preview.effect.image;
+                // Over the screen a see-through part is drawn dark, never over the sharp pixels.
+                let made = match self.checker {
+                    Some(_) => self.gpu.see_through_bitmap(image),
+                    None => self.gpu.memory_bitmap(image),
+                };
+                let Ok(bitmap) = made else {
+                    return;
+                };
+                previews.push((preview.stamp, bitmap.clone()));
+                bitmap
+            }
         };
+        // An effect replaces what it covers, so where it is see-through the checker shows.
+        if let Some(checker) = self.checker {
+            let (area, origin) = (preview.effect.area, self.origin);
+            let local = area.translated(-origin.x, -origin.y);
+            if let Some(under) = local.intersection(&checker.area) {
+                let canvas = &self.gpu.canvas;
+                unsafe { canvas.FillRectangle(&rect_f(under), &checker.brush) };
+            }
+        }
         ink.picture(&bitmap, preview.effect.area, false);
     }
 

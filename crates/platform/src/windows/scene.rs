@@ -380,6 +380,26 @@ impl Scene {
         }
     }
 
+    // The overlay shows an opened image over a checker, but its effects are made from it alone.
+    pub fn read_picture(&self, rect: Rect) -> Result<Image> {
+        let mut canvas = Image::blank(rect.width(), rect.height())
+            .map_err(|error| Error::new(E_FAIL, error.to_string()))?;
+        let found = self
+            .overlays
+            .iter()
+            .zip(&self.displays.monitors)
+            .find(|(overlay, _)| overlay.shows_picture());
+        let Some((overlay, monitor)) = found else {
+            return Err(Error::new(E_FAIL, "no image is open"));
+        };
+        let Some((part, pixels)) = overlay.read_picture(gpu(&self.displays, monitor.gpu)?, rect)
+        else {
+            return Err(Error::new(E_FAIL, "the effect lies past the image"));
+        };
+        canvas.paste_clipped(&pixels?, part.left - rect.left, part.top - rect.top);
+        Ok(canvas)
+    }
+
     pub fn memory(&self) -> Memory {
         memory::measure(self.displays.gpus.iter().map(|gpu| &gpu.adapter))
     }

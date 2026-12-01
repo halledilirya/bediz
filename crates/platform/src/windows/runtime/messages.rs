@@ -20,8 +20,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::{
     CLIPBOARD_TIMER, DELAY_TIMER, DISPLAY_TIMER, LABEL_TIMER, MENU_FADE_TIMER, Runtime,
-    WM_COMMANDS, WM_EFFECT_MADE, WM_FINISH_SAVES, WM_HOLD, WM_OUTCOMES, WM_PICTURE, WM_PIN_KEPT,
-    WM_RECORDING, WM_SAVE_AS, WM_SECOND_START, WM_STOP, WM_TEXT,
+    WINDOW_FRAME_TIMER, WM_COMMANDS, WM_EFFECT_MADE, WM_FINISH_SAVES, WM_HOLD, WM_OUTCOMES,
+    WM_PICTURE, WM_PIN_KEPT, WM_RECORDING, WM_SAVE_AS, WM_SECOND_START, WM_STOP, WM_TEXT,
+    WM_WINDOW_FRAME,
 };
 use crate::event::{Event, Failure};
 use crate::windows::clock;
@@ -186,6 +187,7 @@ impl Runtime {
             WM_TIMER if own && message.wParam.0 == CLIPBOARD_TIMER => self.retry_clipboard(),
             WM_TIMER if own && message.wParam.0 == LABEL_TIMER => self.hide_label(),
             WM_TIMER if own && message.wParam.0 == DELAY_TIMER => self.tick_delay(),
+            WM_TIMER if own && message.wParam.0 == WINDOW_FRAME_TIMER => self.on_window_frame_due(),
             WM_COMMANDS if own => self.on_commands(),
             WM_OUTCOMES if own => self.on_outcomes(),
             WM_SAVE_AS if own => self.on_save_as_answer(),
@@ -197,6 +199,7 @@ impl Runtime {
             WM_PICTURE if own => self.on_picture(),
             WM_TEXT if own => self.on_text(),
             WM_PIN_KEPT if own => self.on_pin_kept(),
+            WM_WINDOW_FRAME if own => self.on_window_frame(),
             // The wheel reaches the window under the pointer, over a pin's button not the pin.
             WM_MBUTTONUP | WM_MOUSEWHEEL if self.pins.id_of_button(message.hwnd).is_some() => {
                 self.on_pin_input(message);

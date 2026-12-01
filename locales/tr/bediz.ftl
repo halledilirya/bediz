@@ -60,6 +60,7 @@ overlay-qrs-copied =
     { $content }
 overlay-menu-join-lines = Satırları birleştir
 overlay-menu-keep-indentation = Girintiyi koru
+overlay-menu-transparent-background = Saydam arka plan
 overlay-text-not-found = Seçimde metin ya da QR kodu bulunamadı.
 overlay-text-no-language = Windows'ta metin okuyabilen bir dil yüklü değil. Ayarlar › Saat ve dil › Dil ve bölge'den bir dil ekle.
 overlay-text-language-missing = Metin okumak için seçilen dil Windows'ta yüklü değil. Bediz'in ayarlarından başka bir dil seç ya da onu Ayarlar › Saat ve dil › Dil ve bölge'den ekle.
@@ -226,6 +227,9 @@ settings-section-selecting = Seçim
 settings-detect-windows = İşaretçinin altındaki pencereyi vurgula
     .keywords = pencere algılama, tıkla, pencere seç
 settings-detect-windows-detail = Tıklamak o pencereyi seçer. Kapalıyken tıklamak bir şey seçmez; sürükleyerek seçersin.
+settings-window-transparency = Tıklanan pencerenin arka planı saydam olsun
+    .keywords = yuvarlak köşeler, saydamlık, şeffaflık, PNG, alfa, pencere ekran görüntüsü
+settings-window-transparency-detail = Bediz pencereyi tek başına yakalayabildiğinde, tıklayarak seçtiğin pencere yuvarlak köşelerini korur ve arkalarında kalanlar görünmez. PNG yerine bitmap yapıştıran uygulamalarda orası beyaz görünür.
 settings-success-labels = Kopyalandı / Kaydedildi bilgisini göster
     .keywords = bilgi, etiket, mesaj, bildirim, onay
 settings-success-labels-detail = Seçimin olduğu yerde kısa bir bilgi. Hatalar her zaman gösterilir.

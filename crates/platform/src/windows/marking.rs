@@ -237,7 +237,12 @@ impl Marking {
         let Some(job) = effect::jobs(&marks).nth(index) else {
             return;
         };
-        let source = beneath(&job, &self.previews, scene, self.within);
+        let from = Source {
+            scene,
+            within: self.within,
+            cut: None,
+        };
+        let source = beneath(&job, &self.previews, &from);
         match source.map(|source| (job.mark.clone(), source)) {
             Ok((mark, source)) => {
                 self.asked = Some(asked);
@@ -263,7 +268,7 @@ impl Marking {
             if !seen(&job, self.within) {
                 continue;
             }
-            let under: Vec<u64> = shown.iter().map(|preview| preview.stamp).collect();
+            let under = stamps_reaching(&shown, job.area);
             if ready && let Some(kept) = reusable(&self.previews, &job, &under) {
                 shown.push(kept.clone());
                 continue;
@@ -312,14 +317,26 @@ impl Marking {
         self.refreshed = None;
     }
 
-    pub fn compose(&self, image: Image, rect: Rect, scene: &Scene) -> Result<Image> {
+    // An effect is made again only where a clicked window's cut changes what it reads.
+    pub fn compose(
+        &self,
+        image: Image,
+        rect: Rect,
+        scene: &Scene,
+        cut: Option<&Cut<'_>>,
+    ) -> Result<Image> {
         let shown = self.shown_marks();
         let marks = shown.as_ref();
         if marks.is_empty() {
             return Ok(image);
         }
         let mut stamps = self.stamps;
-        let previews = made(marks, &self.previews, scene, self.within, &mut stamps);
+        let source = Source {
+            scene,
+            within: self.within,
+            cut,
+        };
+        let previews = made(marks, &self.previews, &source, &mut stamps);
         let missing = effect::jobs(marks).any(|job| {
             job.area.intersection(&rect).is_some()
                 && !previews
@@ -335,21 +352,27 @@ impl Marking {
     }
 }
 
-fn made(
-    marks: &[Mark],
-    earlier: &[Preview],
-    scene: &Scene,
+pub struct Cut<'a> {
+    pub shape: &'a dyn Fn(Image, Rect) -> Image,
+    pub leaves_alone: &'a dyn Fn(Rect) -> bool,
+}
+
+struct Source<'a> {
+    scene: &'a Scene,
     within: Option<Rect>,
-    stamps: &mut u64,
-) -> Vec<Preview> {
+    cut: Option<&'a Cut<'a>>,
+}
+
+fn made(marks: &[Mark], earlier: &[Preview], source: &Source, stamps: &mut u64) -> Vec<Preview> {
     let mut made: Vec<Preview> = Vec::new();
-    for job in effect::jobs(marks).filter(|job| seen(job, within)) {
-        let under: Vec<u64> = made.iter().map(|preview| preview.stamp).collect();
-        if let Some(kept) = reusable(earlier, &job, &under) {
+    for job in effect::jobs(marks).filter(|job| seen(job, source.within)) {
+        let under = stamps_reaching(&made, job.area);
+        let unchanged = source.cut.is_none_or(|cut| (cut.leaves_alone)(job.area));
+        if let Some(kept) = reusable(earlier, &job, &under).filter(|_| unchanged) {
             made.push(kept.clone());
             continue;
         }
-        let Some(effect) = beneath(&job, &made, scene, within)
+        let Some(effect) = beneath(&job, &made, source)
             .ok()
             .and_then(|source| effect::apply(job.mark, &source))
         else {
@@ -367,6 +390,14 @@ fn made(
     made
 }
 
+// Only an earlier effect that reaches into an area can change what is made from it.
+fn stamps_reaching(made: &[Preview], area: Rect) -> Vec<u64> {
+    made.iter()
+        .filter(|preview| preview.effect.area.intersection(&area).is_some())
+        .map(|preview| preview.stamp)
+        .collect()
+}
+
 // The captured image stays as it was, so the same marks beneath make the same pixels.
 fn reusable<'a>(earlier: &'a [Preview], job: &Job, under: &[u64]) -> Option<&'a Preview> {
     earlier.iter().find(|preview| {
@@ -378,12 +409,18 @@ fn reusable<'a>(earlier: &'a [Preview], job: &Job, under: &[u64]) -> Option<&'a 
     })
 }
 
-fn beneath(job: &Job, made: &[Preview], scene: &Scene, within: Option<Rect>) -> Result<Image> {
-    let area = read_area(job.area, within)
+fn beneath(job: &Job, made: &[Preview], from: &Source) -> Result<Image> {
+    let area = read_area(job.area, from.within)
         .ok_or_else(|| Error::new(E_FAIL, "the effect lies past the image"))?;
-    let mut source = scene.read(area)?;
+    let mut source = match from.within {
+        Some(_) => from.scene.read_picture(area)?,
+        None => from.scene.read(area)?,
+    };
+    if let Some(cut) = from.cut {
+        source = (cut.shape)(source, area);
+    }
     if !job.beneath.is_empty() {
-        let gpu = scene.gpu_near(Point::new(area.left, area.top))?;
+        let gpu = from.scene.gpu_near(Point::new(area.left, area.top))?;
         let effects: Vec<&Effect> = made.iter().map(|preview| &preview.effect).collect();
         source = render::layered(source, area, job.beneath, &effects, gpu)?;
     }
@@ -498,6 +535,22 @@ mod tests {
             panic!("the blur is still a job");
         };
         assert!(reusable(&earlier, &job, &[]).is_none());
+    }
+
+    #[test]
+    fn only_an_earlier_effect_reaching_into_a_blur_is_part_of_what_it_was_made_over() {
+        let mut marking = Marking::new(1.0, HWND::default());
+        let blurs = [(0, 0, 20, 20), (10, 10, 40, 40), (60, 60, 90, 90)];
+        for (left, top, right, bottom) in blurs {
+            draw(&mut marking, Tool::Blur, Point::new(left, top));
+            let end = Point::new(right, bottom);
+            marking.markup_mut().finish(end, false);
+        }
+        let marks = marking.markup().marks().to_vec();
+        let jobs: Vec<Job> = effect::jobs(&marks).collect();
+        let first = [made_over(&jobs[0], Vec::new())];
+        assert_eq!(stamps_reaching(&first, jobs[1].area), vec![1]);
+        assert_eq!(stamps_reaching(&first, jobs[2].area), Vec::<u64>::new());
     }
 
     #[test]

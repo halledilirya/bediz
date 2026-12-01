@@ -27,6 +27,8 @@ Press **Print Screen** or click the tray icon. The screen freezes on every monit
 
 To capture a menu or a tooltip that closes when a key is pressed, choose **Delayed screenshot** in the tray menu, then open it before the seconds in the corner run out.
 
+With **Highlight the window under the pointer** on in the settings, a click selects that window. Its rounded corners come out on a transparent background, without what lay behind them, whenever Bediz can capture that window on its own; **Transparent background** in the right-click menu and the settings turns that off. Apps that paste a bitmap rather than a PNG show white there.
+
 Bediz starts with Windows unless you turn that off in the settings.
 
 | Key | Action |

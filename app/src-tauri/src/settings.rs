@@ -224,17 +224,41 @@ pub fn keep_last_region(app: &AppHandle, region: Rect) {
     }
 }
 
-// The platform already uses the layout it reports, so only the window is told.
 pub fn keep_text_layout(app: &AppHandle, layout: Layout) {
+    keep_reported(
+        app,
+        |current| Settings {
+            text_join_lines: layout.join_lines,
+            text_keep_indentation: layout.keep_indentation,
+            ..current.clone()
+        },
+        |kept| Command::SetTextLayout(kept.text_layout()),
+    );
+}
+
+pub fn keep_window_transparency(app: &AppHandle, on: bool) {
+    keep_reported(
+        app,
+        |current| Settings {
+            window_transparency: on,
+            ..current.clone()
+        },
+        |kept| Command::SetWindowTransparency(kept.window_transparency),
+    );
+}
+
+// A save from the window meanwhile may have sent the platform the value it had before.
+fn keep_reported(
+    app: &AppHandle,
+    edit: impl FnOnce(&Settings) -> Settings,
+    command: impl FnOnce(&Settings) -> Command,
+) {
     if let Some(store) = app.try_state::<Store>() {
-        store.change(
-            |current| Settings {
-                text_join_lines: layout.join_lines,
-                text_keep_indentation: layout.keep_indentation,
-                ..current.clone()
-            },
-            |_, _| {},
-        );
+        store.change(edit, |_, kept| {
+            if let Some(platform) = app.try_state::<Platform>() {
+                platform.send(command(kept));
+            }
+        });
         update::settings_changed(app);
     }
 }
@@ -281,6 +305,7 @@ pub fn send(platform: &Platform, settings: &Settings) {
     });
     platform.send(Command::SetAllocation(settings.allocation()));
     platform.send(Command::SetWindowDetection(settings.detect_windows));
+    platform.send(Command::SetWindowTransparency(settings.window_transparency));
     platform.send(Command::SetEnter(settings.enter.delivery()));
     platform.send(Command::SetSaving {
         folder: settings.save_folder.clone(),

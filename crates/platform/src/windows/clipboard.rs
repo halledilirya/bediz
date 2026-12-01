@@ -51,7 +51,7 @@ pub enum Placed {
 
 impl Contents {
     pub fn image(image: &Image, png: Arc<Vec<u8>>) -> Self {
-        let pixels = image.opaque_bottom_up_bgra();
+        let pixels = image.bottom_up_bgra_on_white();
         let header = dib_header(image, pixels.len());
         let header_bytes = unsafe {
             std::slice::from_raw_parts(

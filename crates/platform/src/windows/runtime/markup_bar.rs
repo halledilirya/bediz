@@ -198,6 +198,7 @@ impl Runtime {
             return;
         }
         let at = Point::new(cursor.x, cursor.y);
+        self.settle_window_frame();
         let (Some(texts), Some(scene), Some(session)) = (
             self.menu_texts.as_ref(),
             self.scene.as_ref(),

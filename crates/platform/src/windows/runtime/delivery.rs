@@ -13,6 +13,7 @@ use super::Runtime;
 use super::copies::Copied;
 use crate::event::Event;
 use crate::windows::clock;
+use crate::windows::marking::Cut;
 use crate::windows::save;
 use crate::windows::session::Purpose;
 use crate::windows::worker::{self, Job, Outcome, Pixels, Target, Worker};
@@ -34,7 +35,7 @@ pub(super) enum Origin {
 
 impl Runtime {
     pub(super) fn deliver(&mut self, delivery: Delivery) {
-        let Some((rect, read)) = self.read_selection() else {
+        let Some((rect, read)) = self.read_output() else {
             return;
         };
         let origin = self.origin();
@@ -90,6 +91,16 @@ impl Runtime {
     }
 
     pub(super) fn read_selection(&self) -> Option<(Rect, Result<Image, DeliveryError>)> {
+        self.read_selection_as(false)
+    }
+
+    // Reading text needs no outline, so only what is copied, saved or pinned waits for the frame.
+    pub(super) fn read_output(&mut self) -> Option<(Rect, Result<Image, DeliveryError>)> {
+        self.settle_window_frame();
+        self.read_selection_as(true)
+    }
+
+    fn read_selection_as(&self, shaped: bool) -> Option<(Rect, Result<Image, DeliveryError>)> {
         let session = self.session.as_ref()?;
         let rect = session.selected()?;
         let Some(scene) = self.scene.as_ref() else {
@@ -97,12 +108,25 @@ impl Runtime {
             return Some((rect, Err(error)));
         };
         let read = match session.picture() {
-            Some(picture) => session
-                .marking()
-                .compose(picture.image.clone(), picture.shown, scene),
-            None => scene
-                .read(rect)
-                .and_then(|image| session.marking().compose(image, rect, scene)),
+            Some(picture) => {
+                session
+                    .marking()
+                    .compose(picture.image.clone(), picture.shown, scene, None)
+            }
+            None => scene.read(rect).and_then(|image| {
+                if !(shaped && self.shapes_window()) {
+                    return session.marking().compose(image, rect, scene, None);
+                }
+                let shape = |image, area| self.shape_window(image, area);
+                let leaves_alone = |area| self.window_leaves_alone(area);
+                let cut = Cut {
+                    shape: &shape,
+                    leaves_alone: &leaves_alone,
+                };
+                session
+                    .marking()
+                    .compose(shape(image, rect), rect, scene, Some(&cut))
+            }),
         };
         Some((
             rect,

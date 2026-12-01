@@ -38,6 +38,7 @@ impl Runtime {
     }
 
     pub(super) fn open_menu(&mut self, at: Point) {
+        self.settle_window_frame();
         let (Some(texts), Some(scene), Some(session)) = (
             self.menu_texts.as_ref(),
             self.scene.as_ref(),
@@ -51,10 +52,13 @@ impl Runtime {
         let offer = Offer {
             selected: session.selected().is_some(),
             last_region: self.last_region.is_some(),
-            enter: self.enter,
+            enter: session.enter(),
             recording: session.purpose() == Purpose::Recording,
             picture: session.purpose() == Purpose::Picture,
             words: session.shows_words().then_some(self.text_layout),
+            window_transparency: self
+                .offers_transparency()
+                .then_some(self.window_transparency),
         };
         let kept_out = session.purpose().shows_live_screen();
         let (chosen, note) = menu_capture::kept_out_while(kept_out, || {
@@ -74,6 +78,11 @@ impl Runtime {
             Ok(Some(Choice::ReadText)) => self.read_text(),
             Ok(Some(Choice::CopyWords)) => self.copy_words(),
             Ok(Some(Choice::Layout(layout))) => self.lay_out_text(layout),
+            Ok(Some(Choice::WindowTransparency(on))) => {
+                self.window_transparency = on;
+                (self.sink)(Event::WindowTransparency(on));
+                self.follow_click();
+            }
             Ok(Some(Choice::Record)) => self.record(menu_fade()),
             Ok(Some(Choice::CopyColour)) => self.copy_colour(at),
             Ok(Some(Choice::WholeMonitor)) => {

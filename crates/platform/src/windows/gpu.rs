@@ -181,7 +181,7 @@ impl Gpu {
     }
 
     pub fn staging_texture(&self, width: u32, height: u32) -> Result<ID3D11Texture2D> {
-        texture(&self.device, &staging_description(width, height))
+        staging_texture(&self.device, width, height)
     }
 
     pub fn target_bitmap(&self, swap_chain: &IDXGISwapChain1) -> Result<ID2D1Bitmap1> {
@@ -234,6 +234,10 @@ impl Gpu {
 
     pub fn memory_bitmap(&self, image: &Image) -> Result<ID2D1Bitmap1> {
         self.created(image, D2D1_ALPHA_MODE_IGNORE)
+    }
+
+    pub fn see_through_bitmap(&self, image: &Image) -> Result<ID2D1Bitmap1> {
+        self.created(image, D2D1_ALPHA_MODE_PREMULTIPLIED)
     }
 
     // A picture larger than the device holds is halved first; it is only shown, never copied.
@@ -302,6 +306,10 @@ pub fn image_texture(device: &ID3D11Device, width: u32, height: u32) -> Result<I
             ..texture_description(width, height)
         },
     )
+}
+
+pub fn staging_texture(device: &ID3D11Device, width: u32, height: u32) -> Result<ID3D11Texture2D> {
+    texture(device, &staging_description(width, height))
 }
 
 fn texture(device: &ID3D11Device, description: &D3D11_TEXTURE2D_DESC) -> Result<ID3D11Texture2D> {

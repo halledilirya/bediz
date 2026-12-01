@@ -60,6 +60,7 @@ overlay-qrs-copied =
     { $content }
 overlay-menu-join-lines = 줄 합치기
 overlay-menu-keep-indentation = 들여쓰기 유지
+overlay-menu-transparent-background = 투명 배경
 overlay-text-not-found = 선택 영역에서 텍스트나 QR 코드를 찾지 못했습니다.
 overlay-text-no-language = 텍스트를 읽을 수 있는 언어가 Windows에 설치되어 있지 않습니다. 설정 › 시간 및 언어 › 언어 및 지역에서 추가하세요.
 overlay-text-language-missing = 텍스트를 읽도록 선택한 언어가 Windows에 설치되어 있지 않습니다. Bediz 설정에서 다른 언어를 선택하거나 설정 › 시간 및 언어 › 언어 및 지역에서 추가하세요.
@@ -226,6 +227,9 @@ settings-section-selecting = 선택
 settings-detect-windows = 포인터 아래의 창 강조 표시
     .keywords = 창 감지, 창 인식, 클릭, 창 선택
 settings-detect-windows-detail = 클릭하면 그 창이 선택됩니다. 끄면 클릭해도 아무것도 선택되지 않으니 끌어서 선택하세요.
+settings-window-transparency = 클릭으로 선택한 창의 투명 배경
+    .keywords = 둥근 모서리, 투명, 투명도, PNG, 알파, 창 스크린샷
+settings-window-transparency-detail = Bediz가 그 창만 따로 캡처할 수 있을 때, 클릭으로 선택한 창은 둥근 모서리를 유지하고 그 뒤에 있던 것은 빠집니다. PNG 대신 비트맵을 붙여 넣는 앱에서는 그 부분이 흰색으로 보입니다.
 settings-success-labels = “복사됨” 및 “저장됨” 표시
     .keywords = 알림, 레이블, 메시지, 확인, 토스트
 settings-success-labels-detail = 선택 영역이 있던 자리에 짧은 알림이 표시됩니다. 오류는 항상 표시됩니다.

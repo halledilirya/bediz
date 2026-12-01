@@ -60,6 +60,7 @@ overlay-qrs-copied =
     { $content }
 overlay-menu-join-lines = دمج الأسطر
 overlay-menu-keep-indentation = الإبقاء على المسافة البادئة
+overlay-menu-transparent-background = خلفية شفافة
 overlay-text-not-found = لم يُعثر على نص أو رمز QR في التحديد.
 overlay-text-no-language = لا توجد في Windows لغة مثبتة يمكنها قراءة النص. أضف لغة من الإعدادات › الوقت واللغة › اللغة والمنطقة.
 overlay-text-language-missing = اللغة المختارة لقراءة النص غير مثبتة في Windows. اختر لغة أخرى من إعدادات Bediz، أو أضفها من الإعدادات › الوقت واللغة › اللغة والمنطقة.
@@ -226,6 +227,9 @@ settings-section-selecting = التحديد
 settings-detect-windows = تمييز النافذة الموجودة تحت المؤشر
     .keywords = اكتشاف النوافذ، نقر، تحديد نافذة
 settings-detect-windows-detail = النقر يحدد تلك النافذة. عند إيقاف هذا الخيار لا يحدد النقر شيئًا؛ اسحب للتحديد.
+settings-window-transparency = خلفية شفافة للنافذة المحددة بنقرة
+    .keywords = زوايا مستديرة، شفافية، PNG، ألفا، لقطة نافذة
+settings-window-transparency-detail = تحتفظ النافذة المحددة بنقرة بزواياها المستديرة، من دون ما كان خلفها، متى استطاع Bediz التقاط تلك النافذة وحدها. التطبيقات التي تلصق صورة نقطية بدلًا من PNG تعرض اللون الأبيض هناك.
 settings-success-labels = إظهار «تم النسخ» و«تم الحفظ»
     .keywords = إشعار، تنبيه، تسمية، رسالة، تأكيد
 settings-success-labels-detail = إشعار قصير في مكان التحديد. تظهر الأخطاء دائمًا.

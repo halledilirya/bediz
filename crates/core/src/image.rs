@@ -1,5 +1,5 @@
 //! BGRA images with premultiplied alpha: joining parts into one, encoding as PNG and reading one
-//! back, the bottom-up rows the clipboard takes and a pixel's colour written as hex.
+//! back, the bottom-up rows on white the clipboard's bitmap takes and a pixel's colour as hex.
 
 use thiserror::Error;
 
@@ -130,11 +130,19 @@ impl Image {
         &mut self.bgra
     }
 
-    pub fn opaque_bottom_up_bgra(&self) -> Vec<u8> {
+    // Apps reading only the bitmap ignore its alpha, so a see-through pixel shows white, not black.
+    pub fn bottom_up_bgra_on_white(&self) -> Vec<u8> {
         let mut pixels = Vec::with_capacity(self.bgra.len());
         for row in self.bgra.chunks_exact(self.width as usize * 4).rev() {
-            for [blue, green, red, _] in row.as_chunks::<4>().0 {
-                pixels.extend_from_slice(&[*blue, *green, *red, u8::MAX]);
+            for &[blue, green, red, alpha] in row.as_chunks::<4>().0 {
+                let white = u8::MAX - alpha;
+                let on_white = |level: u8| level.saturating_add(white);
+                pixels.extend_from_slice(&[
+                    on_white(blue),
+                    on_white(green),
+                    on_white(red),
+                    u8::MAX,
+                ]);
             }
         }
         pixels
@@ -284,10 +292,18 @@ mod tests {
     }
 
     #[test]
-    fn bottom_up_rows_are_reversed_and_opaque() {
+    fn bottom_up_rows_are_reversed_and_laid_on_white() {
         assert_eq!(
-            two_by_two().opaque_bottom_up_bgra(),
-            vec![7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]
+            two_by_two().bottom_up_bgra_on_white(),
+            [
+                242, 243, 244, 255, 235, 236, 237, 255, 255, 255, 255, 255, 249, 250, 251, 255
+            ]
+        );
+        let clear_half_opaque =
+            Image::from_bgra(3, 1, vec![0, 0, 0, 0, 40, 60, 80, 128, 10, 20, 30, 255]).unwrap();
+        assert_eq!(
+            clear_half_opaque.bottom_up_bgra_on_white(),
+            [255, 255, 255, 255, 167, 187, 207, 255, 10, 20, 30, 255]
         );
     }
 

@@ -17,6 +17,7 @@ use windows::Win32::Graphics::DirectWrite::{
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
+use super::picture::Checker;
 use crate::windows::gpu::Gpu;
 
 const CURSOR_REACH: f32 = 12.0;
@@ -35,6 +36,7 @@ pub struct Painter<'a> {
     pub scale: f32,
     pub bounds: Rect,
     pub origin: Point,
+    pub checker: Option<&'a Checker>,
 }
 
 impl Painter<'_> {

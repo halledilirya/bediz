@@ -60,6 +60,7 @@ overlay-qrs-copied =
     { $content }
 overlay-menu-join-lines = पंक्तियाँ जोड़ें
 overlay-menu-keep-indentation = इंडेंटेशन बनाए रखें
+overlay-menu-transparent-background = पारदर्शी पृष्ठभूमि
 overlay-text-not-found = चयन में कोई टेक्स्ट या QR कोड नहीं मिला।
 overlay-text-no-language = Windows में टेक्स्ट पढ़ सकने वाली कोई भाषा इंस्टॉल नहीं है। सेटिंग्स › समय और भाषा › भाषा और क्षेत्र में एक भाषा जोड़ें।
 overlay-text-language-missing = टेक्स्ट पढ़ने के लिए चुनी गई भाषा Windows में इंस्टॉल नहीं है। Bediz की सेटिंग्स में कोई और भाषा चुनें, या उसे सेटिंग्स › समय और भाषा › भाषा और क्षेत्र में जोड़ें।
@@ -226,6 +227,9 @@ settings-section-selecting = चयन
 settings-detect-windows = पॉइंटर के नीचे वाली विंडो हाइलाइट करें
     .keywords = विंडो पहचान, क्लिक, विंडो चुनें
 settings-detect-windows-detail = क्लिक करने से वह विंडो चुनी जाती है। बंद होने पर क्लिक से कुछ नहीं चुना जाता; चुनने के लिए खींचें।
+settings-window-transparency = क्लिक से चुनी गई विंडो की पारदर्शी पृष्ठभूमि
+    .keywords = गोल कोने, पारदर्शिता, PNG, अल्फ़ा, विंडो स्क्रीनशॉट
+settings-window-transparency-detail = जब भी Bediz उस विंडो को अकेले कैप्चर कर सके, क्लिक से चुनी गई विंडो अपने गोल कोने बनाए रखती है और उनके पीछे जो था वह शामिल नहीं होता। जो ऐप PNG के बजाय बिटमैप पेस्ट करते हैं, वे वहाँ सफ़ेद दिखाते हैं।
 settings-success-labels = “कॉपी किया गया” और “सहेजा गया” दिखाएँ
     .keywords = सूचना, लेबल, संदेश, पुष्टि, टोस्ट
 settings-success-labels-detail = चयन वाली जगह पर एक छोटी सूचना। त्रुटियाँ हमेशा दिखाई जाती हैं।

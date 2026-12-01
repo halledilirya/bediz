@@ -60,6 +60,7 @@ overlay-qrs-copied =
     { $content }
 overlay-menu-join-lines = 合并各行
 overlay-menu-keep-indentation = 保留缩进
+overlay-menu-transparent-background = 透明背景
 overlay-text-not-found = 选区中未找到文字或二维码。
 overlay-text-no-language = Windows 未安装可识别文字的语言。请在 设置 › 时间和语言 › 语言和区域 中添加。
 overlay-text-language-missing = 为识别文字选择的语言未在 Windows 中安装。请在 Bediz 设置中选择其他语言，或在 设置 › 时间和语言 › 语言和区域 中添加。
@@ -226,6 +227,9 @@ settings-section-selecting = 选择
 settings-detect-windows = 突出显示指针下方的窗口
     .keywords = 窗口检测, 识别窗口, 单击, 点击, 选择窗口
 settings-detect-windows-detail = 单击即可选择该窗口。关闭后，单击不会选择任何内容；请拖动进行选择。
+settings-window-transparency = 单击选中的窗口使用透明背景
+    .keywords = 圆角, 透明, 透明度, PNG, Alpha, 窗口截图
+settings-window-transparency-detail = 当 Bediz 能单独捕获该窗口时，单击选中的窗口会保留圆角，不含其后方的内容。粘贴位图而非 PNG 的应用会在该处显示白色。
 settings-success-labels = 显示“已复制”和“已保存”
     .keywords = 提示, 标签, 消息, 确认, 通知
 settings-success-labels-detail = 在选区原来的位置显示简短提示。错误始终会显示。

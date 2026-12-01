@@ -1,5 +1,5 @@
-//! The windows shown on screen, their bounds and their classes, so a click on the overlay can pick
-//! a whole window.
+//! The windows shown on screen, top first, with their bounds, handles and classes, so a click on
+//! the overlay can pick a whole window and know which windows lay above it.
 
 use bediz_core::geometry::{Point, Rect};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -16,31 +16,57 @@ use super::window_class::guarded;
 
 // The shell draws the wallpaper and the icons in these; they span every monitor.
 const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
+// A class name has at most 256 characters, and the null after them needs room too.
+const CLASS_NAME_ROOM: usize = 257;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub rect: Rect,
+    pub handle: HWND,
+}
 
 pub struct WindowList {
-    rects: Vec<Rect>,
+    listed: Vec<Listed>,
 }
 
 impl WindowList {
     pub fn new() -> Self {
         Self {
-            rects: Vec::with_capacity(256),
+            listed: Vec::with_capacity(256),
         }
     }
 
     pub fn refresh(&mut self) -> usize {
-        self.rects.clear();
-        let rects = &mut self.rects;
-        each_window(|window| {
-            if let Some(rect) = selectable_bounds(window) {
-                rects.push(rect);
+        self.listed.clear();
+        let listed = &mut self.listed;
+        each_window(|handle| {
+            if let Some(rect) = selectable_bounds(handle) {
+                listed.push(Listed { rect, handle });
             }
         });
-        self.rects.len()
+        self.listed.len()
     }
 
-    pub fn window_at(&self, at: Point) -> Option<Rect> {
-        self.rects.iter().copied().find(|rect| rect.contains(at))
+    pub fn window_at(&self, at: Point) -> Option<Listed> {
+        self.listed
+            .iter()
+            .copied()
+            .find(|listed| listed.rect.contains(at))
+    }
+
+    // Only selectable windows count: an invisible click-through one could cover them all.
+    pub fn above(&self, window: Listed) -> Vec<Listed> {
+        self.listed
+            .iter()
+            .take_while(|listed| listed.handle != window.handle)
+            .filter_map(|listed| {
+                let rect = listed.rect.intersection(&window.rect)?;
+                Some(Listed {
+                    rect,
+                    handle: listed.handle,
+                })
+            })
+            .collect()
     }
 }
 
@@ -69,7 +95,7 @@ unsafe extern "system" fn visit_one(window: HWND, target: LPARAM) -> BOOL {
     .into()
 }
 
-fn is_shown(window: HWND) -> bool {
+pub fn is_shown(window: HWND) -> bool {
     if !unsafe { IsWindowVisible(window) }.as_bool() || unsafe { IsIconic(window) }.as_bool() {
         return false;
     }
@@ -94,6 +120,10 @@ fn selectable_bounds(window: HWND) -> Option<Rect> {
     {
         return None;
     }
+    frame_bounds(window)
+}
+
+pub fn frame_bounds(window: HWND) -> Option<Rect> {
     let mut bounds = RECT::default();
     unsafe {
         DwmGetWindowAttribute(
@@ -120,7 +150,7 @@ fn is_desktop(window: HWND) -> bool {
 }
 
 pub fn class_name(window: HWND) -> String {
-    let mut class = [0u16; 16];
+    let mut class = [0u16; CLASS_NAME_ROOM];
     let length = unsafe { GetClassNameW(window, &mut class) };
     usize::try_from(length)
         .ok()

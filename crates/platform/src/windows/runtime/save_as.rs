@@ -56,7 +56,7 @@ impl Runtime {
             self.notify(vec![Notice::SaveFailed(SaveError::Busy)], rect);
             return;
         }
-        let Some((rect, read)) = self.read_selection() else {
+        let Some((rect, read)) = self.read_output() else {
             return;
         };
         let origin = self.origin();

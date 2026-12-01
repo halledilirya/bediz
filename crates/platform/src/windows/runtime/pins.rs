@@ -114,7 +114,7 @@ fn devices(slot: &mut Option<Devices>) -> Result<&Devices> {
 
 impl Runtime {
     pub(super) fn pin_selection(&mut self) {
-        let Some((rect, read)) = self.read_selection() else {
+        let Some((rect, read)) = self.read_output() else {
             return;
         };
         self.hide();

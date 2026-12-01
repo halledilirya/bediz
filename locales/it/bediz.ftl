@@ -60,6 +60,7 @@ overlay-qrs-copied =
     { $content }
 overlay-menu-join-lines = Unisci le righe
 overlay-menu-keep-indentation = Mantieni il rientro
+overlay-menu-transparent-background = Sfondo trasparente
 overlay-text-not-found = Nessun testo o codice QR trovato nella selezione.
 overlay-text-no-language = In Windows non è installata nessuna lingua in grado di leggere il testo. Aggiungine una in Impostazioni › Data/ora e lingua › Lingua e area geografica.
 overlay-text-language-missing = La lingua scelta per leggere il testo non è installata in Windows. Scegline un'altra nelle impostazioni di Bediz o aggiungila in Impostazioni › Data/ora e lingua › Lingua e area geografica.
@@ -226,6 +227,9 @@ settings-section-selecting = Selezione
 settings-detect-windows = Evidenzia la finestra sotto il puntatore
     .keywords = rilevamento finestre, clic, seleziona una finestra
 settings-detect-windows-detail = Un clic seleziona quella finestra. Se l’opzione è disattivata, un clic non seleziona nulla; trascina per selezionare.
+settings-window-transparency = Sfondo trasparente per una finestra selezionata con un clic
+    .keywords = angoli arrotondati, trasparenza, PNG, alfa, screenshot di una finestra
+settings-window-transparency-detail = Una finestra selezionata con un clic mantiene gli angoli arrotondati, senza ciò che c’era dietro, ogni volta che Bediz riesce a catturare quella finestra da sola. Le app che incollano una bitmap invece di un PNG lì mostrano il bianco.
 settings-success-labels = Mostra «Copiato» e «Salvato»
     .keywords = avviso, etichetta, messaggio, conferma, notifica
 settings-success-labels-detail = Un breve avviso dove si trovava la selezione. Gli errori vengono sempre mostrati.

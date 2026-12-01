@@ -18,7 +18,7 @@ use super::keys::modifiers;
 use crate::windows::cursor;
 use crate::windows::overlay::Brush;
 use crate::windows::scene::Scene;
-use crate::windows::window_list::WindowList;
+use crate::windows::window_list::{Listed, WindowList};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Look {
@@ -34,7 +34,13 @@ pub(super) struct Hovering {
 
 pub(super) struct Click {
     at: Point,
-    pub(super) window: Rect,
+    pub(super) window: Listed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Chosen {
+    pub(super) window: Listed,
+    pub(super) selected: Rect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +72,7 @@ impl Session {
             Press::Beside => self.beside = Some(point),
             Press::Start => {
                 self.selection = Selection::start(scene.monitor_rects(), point);
+                self.chosen = None;
                 self.click = windows
                     .and_then(|windows| windows.window_at(point))
                     .map(|window| Click { at: point, window });
@@ -216,7 +223,11 @@ impl Session {
             return false;
         }
         if let Some(click) = self.click.take() {
-            self.selection = Selection::restore(scene.monitor_rects(), click.window);
+            self.selection = Selection::restore(scene.monitor_rects(), click.window.rect);
+            self.chosen = self.selected().map(|selected| Chosen {
+                window: click.window,
+                selected,
+            });
             return true;
         }
         match &mut self.selection {

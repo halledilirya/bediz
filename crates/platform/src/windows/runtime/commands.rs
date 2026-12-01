@@ -60,6 +60,10 @@ impl Runtime {
                 Command::RecordHotkey(recording) => self.recording_hotkey = recording,
                 Command::SetAllocation(allocation) => self.set_allocation(allocation),
                 Command::SetWindowDetection(detect) => self.detect_windows = detect,
+                Command::SetWindowTransparency(on) => {
+                    self.window_transparency = on;
+                    self.follow_click();
+                }
                 Command::SetEnter(delivery) => self.enter = delivery,
                 Command::SetSaving { folder, file_name } => {
                     self.save_folder = folder;

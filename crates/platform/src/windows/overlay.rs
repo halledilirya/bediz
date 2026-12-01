@@ -228,6 +228,18 @@ impl Overlay {
         self.picture = None;
     }
 
+    pub fn shows_picture(&self) -> bool {
+        self.picture.is_some()
+    }
+
+    pub fn read_picture(&self, gpu: &Gpu, area: Rect) -> Option<(Rect, Result<Image>)> {
+        let (alone, place) = self.picture.as_ref()?.alone();
+        let shown = place.translated(self.rect.left, self.rect.top);
+        let part = area.intersection(&shown)?;
+        let local = part.translated(-shown.left, -shown.top);
+        Some((part, readback::read(gpu, alone, local)))
+    }
+
     pub fn pixel(&self, gpu: &Gpu, at: Point) -> Option<[u8; 4]> {
         let surfaces = self.surfaces.as_ref()?;
         if !self.rect.contains(at) {
@@ -279,6 +291,7 @@ impl Overlay {
             scale: self.scale(),
             bounds,
             origin: Point::new(left, top),
+            checker: self.picture.as_ref().and_then(Laid::checker),
         };
         let marked = view
             .selection

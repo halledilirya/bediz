@@ -213,6 +213,7 @@ impl Runtime {
         self.place_ready_bar();
         self.place_markup_bar();
         self.announce();
+        self.follow_click();
     }
 
     pub(super) fn raise_bars(&self) {
@@ -273,6 +274,7 @@ impl Runtime {
         };
         let locked = self.locked();
         self.live = None;
+        self.forget_click();
         self.ready = None;
         self.markup_bar = None;
         self.heard = Default::default();

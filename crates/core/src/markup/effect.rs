@@ -83,23 +83,22 @@ fn pixelated(source: &Image, block: u32) -> Option<Image> {
     let block = block.max(1) as usize;
     let (width, height) = (source.width() as usize, source.height() as usize);
     let pixels = source.bgra().as_chunks::<4>().0;
-    let mut out = vec![[0u8, 0, 0, u8::MAX]; pixels.len()];
+    let mut out = vec![[0u8; 4]; pixels.len()];
     for top in (0..height).step_by(block) {
         let bottom = (top + block).min(height);
         for left in (0..width).step_by(block) {
             let right = (left + block).min(width);
-            let (mut blue, mut green, mut red, mut count) = (0u64, 0u64, 0u64, 0u64);
+            let (mut sums, mut count) = ([0u64; 4], 0u64);
             for row in top..bottom {
                 let line = pixels.get(row * width + left..row * width + right);
-                for [b, g, r, _] in line.unwrap_or_default() {
-                    blue += u64::from(*b);
-                    green += u64::from(*g);
-                    red += u64::from(*r);
+                for pixel in line.unwrap_or_default() {
+                    for (sum, channel) in sums.iter_mut().zip(pixel) {
+                        *sum += u64::from(*channel);
+                    }
                     count += 1;
                 }
             }
-            let mean = |sum: u64| u8::try_from(sum / count.max(1)).unwrap_or(u8::MAX);
-            let average = [mean(blue), mean(green), mean(red), u8::MAX];
+            let average = sums.map(|sum| u8::try_from(sum / count.max(1)).unwrap_or(u8::MAX));
             for row in top..bottom {
                 if let Some(line) = out.get_mut(row * width + left..row * width + right) {
                     line.fill(average);
@@ -110,7 +109,8 @@ fn pixelated(source: &Image, block: u32) -> Option<Image> {
     Image::from_bgra(source.width(), source.height(), out.concat()).ok()
 }
 
-type Sum = [u32; 3];
+// Alpha is blurred with the colour: in a see-through image it can hold the very text hidden.
+type Sum = [u32; 4];
 
 const BLACK: [u8; 4] = [0, 0, 0, u8::MAX];
 
@@ -168,16 +168,21 @@ fn blur_columns(from: &[[u8; 4]], to: &mut [[u8; 4]], width: usize, radius: usiz
     }
 }
 
-fn times([b, g, r, _]: [u8; 4], count: usize) -> Sum {
+fn times(pixel: [u8; 4], count: usize) -> Sum {
     let count = u32::try_from(count).unwrap_or(u32::MAX);
-    [b, g, r].map(|channel| u32::from(channel).saturating_mul(count))
+    pixel.map(|channel| u32::from(channel).saturating_mul(count))
 }
 
 // The pixel leaving was counted when it entered, so the sum never goes below it.
-fn moved([b, g, r]: Sum, entering: [u8; 4], leaving: [u8; 4]) -> Sum {
-    let [b_in, g_in, r_in, _] = entering.map(u32::from);
-    let [b_out, g_out, r_out, _] = leaving.map(u32::from);
-    [b + b_in - b_out, g + g_in - g_out, r + r_in - r_out]
+fn moved([b, g, r, a]: Sum, entering: [u8; 4], leaving: [u8; 4]) -> Sum {
+    let [b_in, g_in, r_in, a_in] = entering.map(u32::from);
+    let [b_out, g_out, r_out, a_out] = leaving.map(u32::from);
+    [
+        b + b_in - b_out,
+        g + g_in - g_out,
+        r + r_in - r_out,
+        a + a_in - a_out,
+    ]
 }
 
 fn reciprocal(radius: usize) -> u64 {
@@ -186,9 +191,7 @@ fn reciprocal(radius: usize) -> u64 {
 }
 
 fn mean(sum: Sum, scale: u64) -> [u8; 4] {
-    let [b, g, r] = sum
-        .map(|total| u8::try_from((u64::from(total) * scale + (1 << 23)) >> 24).unwrap_or(u8::MAX));
-    [b, g, r, u8::MAX]
+    sum.map(|total| u8::try_from((u64::from(total) * scale + (1 << 23)) >> 24).unwrap_or(u8::MAX))
 }
 
 #[cfg(test)]
@@ -290,6 +293,29 @@ mod tests {
         assert_eq!((image.width(), image.height()), (30, 30));
     }
 
+    #[test]
+    fn a_see_through_source_has_its_alpha_mixed_like_its_colour() {
+        let bgra = (0..16 * 8).flat_map(|index| match index % 2 {
+            0 => [0x40, 0x50, 0x60, 0xC0],
+            _ => [0x40, 0x50, 0x60, u8::MAX],
+        });
+        let striped = Image::from_bgra(16, 8, bgra.collect()).unwrap();
+        let pixelation = pixelated(&striped, 4).unwrap();
+        assert!(
+            pixelation
+                .bgra()
+                .chunks(4)
+                .all(|pixel| pixel == [0x40, 0x50, 0x60, 0xDF])
+        );
+        for pixel in blurred(&striped, 2).unwrap().bgra().chunks(4) {
+            assert!((0xC1..u8::MAX).contains(&pixel[3]), "{pixel:?}");
+            assert_eq!(pixel[..3], [0x40, 0x50, 0x60]);
+        }
+        let clear = Image::blank(6, 6).unwrap();
+        assert_eq!(blurred(&clear, 2).unwrap(), clear);
+        assert_eq!(pixelated(&clear, 3).unwrap(), clear);
+    }
+
     fn blurred_slowly(source: &Image, radius: usize) -> Vec<u8> {
         let (width, height) = (source.width() as usize, source.height() as usize);
         let mut pixels: Vec<[u8; 4]> = source.bgra().as_chunks::<4>().0.to_vec();
@@ -299,7 +325,7 @@ mod tests {
                 let before = pixels.clone();
                 for y in 0..height {
                     for x in 0..width {
-                        let mut sum = [0u32; 3];
+                        let mut sum = [0u32; 4];
                         for offset in -reach..=reach {
                             let (from_x, from_y) = if across {
                                 ((x as i64 + offset).clamp(0, width as i64 - 1) as usize, y)

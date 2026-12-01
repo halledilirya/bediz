@@ -2,6 +2,7 @@
 //! messages, acts on the app's commands and reports what happens back to the app.
 
 mod announce;
+mod clicked_window;
 mod commands;
 mod copies;
 mod delay;
@@ -63,6 +64,7 @@ use super::window_list::WindowList;
 use super::worker::Worker;
 use crate::event::{Command, Event, HotkeyState, Label, MenuTexts};
 use announce::Heard;
+use clicked_window::Clicked;
 use copies::PendingCopy;
 use delay::Delay;
 use delivery::Tracked;
@@ -87,12 +89,14 @@ pub const WM_EFFECT_MADE: u32 = WM_APP + 9;
 pub const WM_PICTURE: u32 = WM_APP + 10;
 pub const WM_TEXT: u32 = WM_APP + 11;
 pub const WM_PIN_KEPT: u32 = WM_APP + 12;
+pub const WM_WINDOW_FRAME: u32 = WM_APP + 13;
 
 const MENU_FADE_TIMER: usize = 1;
 const DISPLAY_TIMER: usize = 2;
 const CLIPBOARD_TIMER: usize = 3;
 const LABEL_TIMER: usize = 4;
 const DELAY_TIMER: usize = 5;
+const WINDOW_FRAME_TIMER: usize = 6;
 const DISPLAY_SETTLE_MILLISECONDS: u32 = 500;
 const LABEL_MILLISECONDS: u32 = 1500;
 
@@ -132,6 +136,8 @@ struct Runtime {
     allocation: Allocation,
     windows: WindowList,
     detect_windows: bool,
+    window_transparency: bool,
+    clicked: Option<Clicked>,
     enter: Delivery,
     save_folder: Option<PathBuf>,
     file_name: Pattern,
@@ -238,6 +244,8 @@ impl Runtime {
             allocation: Allocation::default(),
             windows: WindowList::new(),
             detect_windows: false,
+            window_transparency: true,
+            clicked: None,
             enter: Delivery::COPY_AND_SAVE,
             save_folder: None,
             file_name: Pattern::default(),

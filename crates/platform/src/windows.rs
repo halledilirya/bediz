@@ -48,6 +48,7 @@ mod virtual_desktop;
 mod webview;
 mod window_class;
 mod window_list;
+mod window_outline;
 mod worker;
 
 pub use contrast::apps_use_dark_mode;
