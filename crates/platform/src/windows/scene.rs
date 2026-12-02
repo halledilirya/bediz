@@ -15,6 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow}
 use windows::core::{Error, Result};
 
 use super::capture::Capturer;
+use super::clock;
 use super::contrast::Colours;
 use super::displays::Displays;
 use super::foreground::{self, Foreground};
@@ -33,6 +34,7 @@ pub struct Scene {
     displays: Displays,
     rects: Vec<Rect>,
     typing: Cell<Option<bool>>,
+    kept_out: Vec<bool>,
 }
 
 impl Scene {
@@ -56,6 +58,7 @@ impl Scene {
             )?);
         }
         let capturer = Capturer::new(&displays, notes);
+        let kept_out = vec![false; overlays.len()];
         let rects = displays
             .monitors
             .iter()
@@ -67,6 +70,7 @@ impl Scene {
             displays,
             rects,
             typing: Cell::new(None),
+            kept_out,
         };
         if allocation == Allocation::Ahead {
             scene.warm_up()?;
@@ -204,12 +208,14 @@ impl Scene {
         self.capturer.begin_recording();
     }
 
-    pub fn exclude_from_capture(&self, exclude: bool) -> Result<()> {
-        every(
-            self.overlays
-                .iter()
-                .map(|overlay| overlay.exclude_from_capture(exclude)),
-        )
+    pub fn exclude_from_capture(&mut self, exclude: bool) -> Result<()> {
+        let excluded: Vec<Result<()>> = self
+            .overlays
+            .iter()
+            .map(|overlay| overlay.exclude_from_capture(exclude))
+            .collect();
+        self.kept_out = kept_out_of_capture(&excluded, exclude);
+        every(excluded.into_iter())
     }
 
     pub fn refresh_live(&mut self) -> Result<Vec<usize>> {
@@ -302,7 +308,13 @@ impl Scene {
         overlay.pixel(gpu(&self.displays, monitor.gpu).ok()?, at)
     }
 
-    pub fn uncloak(&self) -> Result<()> {
+    // An overlay kept out never reaches the capture, so no new image would come after it.
+    pub fn uncloak(&mut self) -> Result<()> {
+        for (monitor, &kept) in self.kept_out.iter().enumerate() {
+            if !kept {
+                self.capturer.mark_overlay_shown(monitor);
+            }
+        }
         self.overlays.iter().try_for_each(Overlay::uncloak)
     }
 
@@ -335,9 +347,18 @@ impl Scene {
         }
     }
 
-    pub fn hide(&self) -> Result<()> {
+    pub fn hide(&mut self) -> Result<()> {
         self.overlays.iter().for_each(Overlay::forget_marks);
-        every(self.overlays.iter().map(Overlay::hide))
+        let mut hidden = Ok(());
+        for (monitor, overlay) in self.overlays.iter().enumerate() {
+            // Read first, so every image Windows makes once this overlay is gone counts as later.
+            let at = clock::counter();
+            match overlay.hide() {
+                Ok(()) => self.capturer.mark_overlay_hidden(monitor, at),
+                Err(error) => hidden = hidden.and(Err(error)),
+            }
+        }
+        hidden
     }
 
     pub fn hold_frames(&mut self) {
@@ -414,6 +435,13 @@ fn every(results: impl Iterator<Item = Result<()>>) -> Result<()> {
     all
 }
 
+fn kept_out_of_capture(excluded: &[Result<()>], exclude: bool) -> Vec<bool> {
+    excluded
+        .iter()
+        .map(|result| exclude && result.is_ok())
+        .collect()
+}
+
 fn gpu(displays: &Displays, index: usize) -> Result<&Gpu> {
     displays
         .gpus
@@ -428,7 +456,15 @@ mod tests {
     use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL};
     use windows::core::Error;
 
-    use super::every;
+    use super::{every, kept_out_of_capture};
+
+    #[test]
+    fn only_an_overlay_that_could_not_be_kept_out_is_seen_by_the_capture() {
+        let excluded = [Ok(()), Err(Error::from(E_ACCESSDENIED)), Ok(())];
+        assert_eq!(kept_out_of_capture(&excluded, true), [true, false, true]);
+        assert_eq!(kept_out_of_capture(&excluded, false), [false, false, false]);
+        assert!(kept_out_of_capture(&[], true).is_empty());
+    }
 
     #[test]
     fn every_overlay_is_tried_and_the_first_failure_is_reported() {

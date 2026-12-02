@@ -279,12 +279,6 @@ impl Runtime {
         self.markup_bar = None;
         self.heard = Default::default();
         self.turns.forget();
-        if session.purpose().shows_live_screen()
-            && let Some(scene) = self.scene.as_ref()
-            && let Err(error) = scene.exclude_from_capture(false)
-        {
-            (self.sink)(Event::Failed(Failure::Overlay(error.to_string())));
-        }
         if session.purpose() == Purpose::Picture
             && let Some(scene) = self.scene.as_mut()
         {
@@ -292,8 +286,15 @@ impl Runtime {
         }
         let _ = unsafe { ReleaseCapture() };
         cursor::let_go();
-        if let Some(scene) = self.scene.as_ref()
+        if let Some(scene) = self.scene.as_mut()
             && let Err(error) = scene.hide()
+        {
+            (self.sink)(Event::Failed(Failure::Overlay(error.to_string())));
+        }
+        // Hidden first: the capture must not see the overlay while it is still on screen.
+        if session.purpose().shows_live_screen()
+            && let Some(scene) = self.scene.as_mut()
+            && let Err(error) = scene.exclude_from_capture(false)
         {
             (self.sink)(Event::Failed(Failure::Overlay(error.to_string())));
         }

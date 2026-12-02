@@ -23,6 +23,8 @@ use super::white_level::{DeviceName, WhiteLevels};
 
 const FIRST_FRAME_MILLISECONDS: u32 = 500;
 const REARM_MILLISECONDS: u32 = 50;
+// A busy GPU was seen to bring the image the overlay made due later than one refresh period.
+const AFTER_OVERLAY_MILLISECONDS: u32 = 250;
 
 pub struct Duplicator {
     output: IDXGIOutput5,
@@ -33,6 +35,7 @@ pub struct Duplicator {
     holding: bool,
     has_image: bool,
     target_holds_image: bool,
+    overlay: OverlayTrace,
     pointer: PointerReport,
     pixels: Pixels,
     converter: Option<Converter>,
@@ -43,6 +46,13 @@ pub struct Duplicator {
 #[derive(Default)]
 struct PointerReport {
     apart: bool,
+}
+
+// Once shown, the overlay is in every image Windows made before it began to hide again.
+#[derive(Default)]
+struct OverlayTrace {
+    shown: bool,
+    hidden_at: i64,
 }
 
 impl Duplicator {
@@ -56,6 +66,7 @@ impl Duplicator {
             holding: false,
             has_image: false,
             target_holds_image: false,
+            overlay: OverlayTrace::default(),
             pointer: PointerReport::default(),
             pixels: Pixels::Bgra8,
             converter: None,
@@ -86,9 +97,7 @@ impl Duplicator {
         target: &ID3D11Texture2D,
         levels: &mut WhiteLevels,
     ) -> Result<(bool, Pixels)> {
-        let waited = u32::try_from(begun_at.elapsed().as_millis()).unwrap_or(u32::MAX);
-        let timeout = self.refresh_milliseconds.saturating_sub(waited);
-        match begun.and_then(|()| self.acquire(timeout)) {
+        match begun.and_then(|()| self.wait_for_image(begun_at)) {
             Ok(true) => self
                 .present(context, target, levels)
                 .map(|pixels| (true, pixels)),
@@ -103,8 +112,24 @@ impl Duplicator {
         }
     }
 
+    // A frame that only moved the pointer or may still show the overlay does not end the wait.
+    fn wait_for_image(&mut self, since: Instant) -> Result<bool> {
+        let longest = self.overlay.longest_wait(self.refresh_milliseconds);
+        loop {
+            let left = longest.saturating_sub(elapsed_milliseconds(since));
+            let fresh = self.acquire(left)?;
+            if fresh || !self.holding || !self.overlay.shown {
+                return Ok(fresh);
+            }
+            self.release()?;
+            if left == 0 {
+                return Ok(false);
+            }
+        }
+    }
+
     pub fn rearm(&mut self) {
-        if !self.holding && self.acquire(REARM_MILLISECONDS).is_err() {
+        if self.overlay.may_hold(self.holding) && self.acquire(REARM_MILLISECONDS).is_err() {
             self.reopen_quietly();
         }
     }
@@ -188,10 +213,24 @@ impl Duplicator {
 
     // While no frame is held, Windows copies every desktop update into the duplication.
     pub fn hold(&mut self, since: Instant) {
-        if !self.holding {
-            let waited = u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX);
-            let _ = self.acquire(self.refresh_milliseconds.saturating_sub(waited));
+        if self.overlay.may_hold(self.holding) {
+            let left = self
+                .refresh_milliseconds
+                .saturating_sub(elapsed_milliseconds(since));
+            let _ = self.acquire(left);
         }
+    }
+
+    pub fn mark_overlay_shown(&mut self) {
+        self.overlay.show();
+    }
+
+    pub fn mark_overlay_hidden(&mut self, at: i64) {
+        self.overlay.hide(at);
+    }
+
+    pub fn awaits_image(&self) -> bool {
+        self.overlay.shown
     }
 
     pub fn reopen_quietly(&mut self) {
@@ -284,7 +323,7 @@ impl Duplicator {
                 let resource = resource.ok_or_else(|| Error::from(E_POINTER))?;
                 self.held = Some(resource.cast()?);
                 self.pointer.update(&info);
-                let fresh = info.LastPresentTime != 0;
+                let fresh = self.overlay.image(info.LastPresentTime);
                 self.has_image |= fresh;
                 self.target_holds_image &= !fresh;
                 Ok(fresh)
@@ -320,6 +359,38 @@ impl PointerReport {
     }
 }
 
+impl OverlayTrace {
+    fn show(&mut self) {
+        self.shown = true;
+        self.hidden_at = i64::MAX;
+    }
+
+    fn hide(&mut self, at: i64) {
+        self.hidden_at = at;
+    }
+
+    fn image(&mut self, present_time: i64) -> bool {
+        self.shown &= present_time <= self.hidden_at;
+        present_time != 0 && !self.shown
+    }
+
+    fn longest_wait(&self, refresh_milliseconds: u32) -> u32 {
+        if self.shown {
+            AFTER_OVERLAY_MILLISECONDS
+        } else {
+            refresh_milliseconds
+        }
+    }
+
+    fn may_hold(&self, holding: bool) -> bool {
+        !holding && !self.shown
+    }
+}
+
+fn elapsed_milliseconds(since: Instant) -> u32 {
+    u32::try_from(since.elapsed().as_millis()).unwrap_or(u32::MAX)
+}
+
 fn no_image() -> Error {
     Error::new(E_POINTER, "the duplication has no desktop image yet")
 }
@@ -340,7 +411,7 @@ fn refresh_period(numerator: u32, denominator: u32) -> u32 {
 mod tests {
     use windows::Win32::Graphics::Dxgi::{DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_POINTER_POSITION};
 
-    use super::{PointerReport, refresh_period};
+    use super::{AFTER_OVERLAY_MILLISECONDS, OverlayTrace, PointerReport, refresh_period};
 
     fn frame(present: i64, mouse_update: i64, visible: bool) -> DXGI_OUTDUPL_FRAME_INFO {
         DXGI_OUTDUPL_FRAME_INFO {
@@ -378,6 +449,86 @@ mod tests {
         report = PointerReport::default();
         report.update(&frame(2, 0, true));
         assert!(!report.apart);
+    }
+
+    #[test]
+    fn an_image_windows_made_before_the_overlay_was_hidden_does_not_stand_for_the_screen() {
+        let mut trace = OverlayTrace::default();
+        assert!(trace.image(5));
+        assert!(!trace.image(0));
+        trace.show();
+        assert!(!trace.image(10));
+        trace.hide(20);
+        assert!(!trace.image(15));
+        assert!(!trace.image(0));
+        assert!(!trace.image(20));
+        assert!(trace.image(25));
+        assert!(trace.image(26));
+    }
+
+    #[test]
+    fn no_frame_is_held_until_an_image_made_after_the_overlay_was_hidden_comes() {
+        let mut trace = OverlayTrace::default();
+        assert!(trace.may_hold(false));
+        assert!(!trace.may_hold(true));
+        trace.show();
+        trace.hide(100);
+        assert!(!trace.may_hold(false));
+        trace.image(90);
+        assert!(!trace.may_hold(false));
+        trace.image(0);
+        assert!(!trace.may_hold(false));
+        trace.image(110);
+        assert!(trace.may_hold(false));
+        assert!(!trace.may_hold(true));
+    }
+
+    #[test]
+    fn the_image_the_overlay_made_due_is_waited_for_longer_than_a_refresh_period() {
+        let mut trace = OverlayTrace::default();
+        assert_eq!(trace.longest_wait(17), 17);
+        trace.show();
+        assert_eq!(trace.longest_wait(17), AFTER_OVERLAY_MILLISECONDS);
+        assert!(AFTER_OVERLAY_MILLISECONDS > refresh_period(24, 1));
+        trace.hide(100);
+        trace.image(90);
+        assert_eq!(trace.longest_wait(7), AFTER_OVERLAY_MILLISECONDS);
+        trace.image(110);
+        assert_eq!(trace.longest_wait(7), 7);
+    }
+
+    #[test]
+    fn each_monitor_counts_from_the_moment_its_own_overlay_began_to_hide() {
+        let (mut first, mut second) = (OverlayTrace::default(), OverlayTrace::default());
+        first.show();
+        second.show();
+        first.hide(10);
+        assert!(first.image(15));
+        second.hide(20);
+        assert!(!second.image(15));
+        assert!(second.image(25));
+    }
+
+    #[test]
+    fn an_overlay_that_could_not_be_hidden_leaves_no_image_standing_for_the_screen() {
+        let mut trace = OverlayTrace::default();
+        trace.show();
+        assert!(!trace.image(1_000_000_000_000));
+        assert!(!trace.may_hold(false));
+        assert_eq!(trace.longest_wait(7), AFTER_OVERLAY_MILLISECONDS);
+    }
+
+    #[test]
+    fn an_overlay_shown_again_waits_for_its_own_hiding() {
+        let mut trace = OverlayTrace::default();
+        trace.show();
+        trace.hide(100);
+        assert!(trace.image(110));
+        trace.show();
+        assert!(!trace.image(120));
+        trace.hide(130);
+        assert!(!trace.image(125));
+        assert!(trace.image(140));
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! Performance-counter timing, also as WinRT stamps it on a captured frame, the age of a window
-//! message and the local time for file names.
+//! Performance-counter timing, also as WinRT and Desktop Duplication stamp captured frames, the age
+//! of a window message and the local time for file names.
 
 use std::time::Duration;
 
@@ -26,11 +26,7 @@ impl Clock {
     }
 
     pub fn now(&self) -> Tick {
-        let mut ticks = 0;
-        if unsafe { QueryPerformanceCounter(&mut ticks) }.is_err() {
-            ticks = 0;
-        }
-        Tick(ticks)
+        Tick(counter())
     }
 
     pub fn since(&self, start: Tick) -> Duration {
@@ -43,6 +39,14 @@ impl Clock {
         let start = duration_from_ticks(start.0, self.frequency);
         Duration::from_nanos(span.checked_mul(100)?).checked_sub(start)
     }
+}
+
+pub fn counter() -> i64 {
+    let mut ticks = 0;
+    if unsafe { QueryPerformanceCounter(&mut ticks) }.is_err() {
+        ticks = 0;
+    }
+    ticks
 }
 
 pub fn message_age(message_time: u32) -> Duration {

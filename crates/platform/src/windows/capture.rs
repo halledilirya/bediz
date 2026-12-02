@@ -176,9 +176,18 @@ impl Capturer {
                 continue;
             };
             let outcome = match (source, begun) {
-                (Some(Source::Duplication(duplicator)), Some(begun)) => duplicator
-                    .finish(begun, begun_at, context, image, &mut levels)
-                    .map(|(fresh, pixels)| (CaptureMethod::Duplication, pixels, fresh)),
+                (Some(Source::Duplication(duplicator)), Some(begun)) => {
+                    let finished = duplicator.finish(begun, begun_at, context, image, &mut levels);
+                    if matches!(finished, Ok((false, _))) && duplicator.awaits_image() {
+                        notes.push(format!(
+                            "a {}x{} monitor's new image did not come in time, so the screenshot \
+                             shows an older one",
+                            monitor.rect.width(),
+                            monitor.rect.height()
+                        ));
+                    }
+                    finished.map(|(fresh, pixels)| (CaptureMethod::Duplication, pixels, fresh))
+                }
                 (Some(Source::Gdi(surface)), _) => surface
                     .capture(monitor.rect, context, image)
                     .map(|()| (CaptureMethod::Gdi, Pixels::Bgra8, true)),
@@ -236,6 +245,18 @@ impl Capturer {
             if let Some(Source::Duplication(duplicator)) = source {
                 duplicator.rearm();
             }
+        }
+    }
+
+    pub fn mark_overlay_shown(&mut self, monitor: usize) {
+        if let Some(Some(Source::Duplication(duplicator))) = self.sources.get_mut(monitor) {
+            duplicator.mark_overlay_shown();
+        }
+    }
+
+    pub fn mark_overlay_hidden(&mut self, monitor: usize, at: i64) {
+        if let Some(Some(Source::Duplication(duplicator))) = self.sources.get_mut(monitor) {
+            duplicator.mark_overlay_hidden(at);
         }
     }
 

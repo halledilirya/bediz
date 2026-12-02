@@ -18,6 +18,7 @@ All notable changes to Bediz are listed here. The format follows [Keep a Changel
 ### Fixed
 
 - A blur or pixelation on a see-through part of an opened image keeps that part see-through when copied or saved, instead of filling it with the checker shown behind it.
+- With the graphics card fully busy, a screenshot could show an earlier screenshot's selection over the screen. A screenshot taken after another waits up to a quarter of a second for a new image of the desktop, so under such load its selection may open that much later. If no new image comes by then, the screenshot may show the screen as it was earlier.
 
 ## [0.4.0] - 2026-11-23
 
