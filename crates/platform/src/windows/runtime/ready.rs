@@ -207,7 +207,7 @@ impl Runtime {
                 )),
             }
         }
-        let shown = drawn.and_then(|()| scene.uncloak());
+        let shown = drawn.and_then(|()| scene.uncloak(&mut notes));
         if let Err(error) = shown {
             self.emit_notes(notes);
             self.draw_failed(&error);

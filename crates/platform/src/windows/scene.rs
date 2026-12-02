@@ -3,6 +3,7 @@
 //! monitors, freeing GPU memory and turning input methods on only while a text is typed.
 
 use std::cell::Cell;
+use std::time::Instant;
 
 use bediz_core::capture::{Allocation, Pixels};
 use bediz_core::geometry::{Point, Rect};
@@ -27,6 +28,7 @@ use super::overlay::{Overlay, View};
 use super::readback;
 
 const GRIP_REACH: f32 = 8.0;
+const DRAWN_WITHIN_MILLISECONDS: u32 = 100;
 
 pub struct Scene {
     overlays: Vec<Overlay>,
@@ -308,14 +310,45 @@ impl Scene {
         overlay.pixel(gpu(&self.displays, monitor.gpu).ok()?, at)
     }
 
-    // An overlay kept out never reaches the capture, so no new image would come after it.
-    pub fn uncloak(&mut self) -> Result<()> {
+    pub fn uncloak(&mut self, notes: &mut Vec<String>) -> Result<()> {
+        let (drawn, asked) = self.wait_until_drawn();
+        if let Err(error) = asked {
+            notes.push(format!(
+                "the overlay showed without waiting for its first frame on a device: {error}"
+            ));
+        }
+        if !drawn {
+            notes.push(format!(
+                "the overlay's first frame was not drawn within {DRAWN_WITHIN_MILLISECONDS} ms, \
+                 so the overlay showed before it"
+            ));
+        }
+        // An overlay kept out never reaches the capture, so no new image would come after it.
         for (monitor, &kept) in self.kept_out.iter().enumerate() {
             if !kept {
                 self.capturer.mark_overlay_shown(monitor);
             }
         }
         self.overlays.iter().try_for_each(Overlay::uncloak)
+    }
+
+    // A window uncloaked before a busy GPU finished its new frame showed the one before it.
+    fn wait_until_drawn(&self) -> (bool, Result<()>) {
+        let started = Instant::now();
+        let asked: Vec<(&Gpu, Result<()>)> = self
+            .displays
+            .gpus
+            .iter()
+            .map(|gpu| (gpu, gpu.signal_when_drawn()))
+            .collect();
+        let waits = asked
+            .iter()
+            .filter(|(_, asked)| asked.is_ok())
+            .map(|(gpu, _)| move |left| gpu.drawn_within(left));
+        let drawn = drawn_within(waits, DRAWN_WITHIN_MILLISECONDS, || {
+            u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX)
+        });
+        (drawn, every(asked.into_iter().map(|(_, asked)| asked)))
     }
 
     pub fn window_at(&self, at: Point) -> Option<HWND> {
@@ -435,6 +468,18 @@ fn every(results: impl Iterator<Item = Result<()>>) -> Result<()> {
     all
 }
 
+fn drawn_within<Wait: FnOnce(u32) -> bool>(
+    waits: impl IntoIterator<Item = Wait>,
+    within: u32,
+    elapsed: impl Fn() -> u32,
+) -> bool {
+    let mut drawn = true;
+    for wait in waits {
+        drawn &= wait(within.saturating_sub(elapsed()));
+    }
+    drawn
+}
+
 fn kept_out_of_capture(excluded: &[Result<()>], exclude: bool) -> Vec<bool> {
     excluded
         .iter()
@@ -451,12 +496,48 @@ fn gpu(displays: &Displays, index: usize) -> Result<&Gpu> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL};
     use windows::core::Error;
 
-    use super::{every, kept_out_of_capture};
+    use super::{drawn_within, every, kept_out_of_capture};
+
+    #[test]
+    fn each_device_waits_only_for_what_is_left_of_one_bound() {
+        let elapsed = Cell::new(0);
+        let given = RefCell::new(Vec::new());
+        let device = |takes: u32, drawn: bool| {
+            let (elapsed, given) = (&elapsed, &given);
+            move |left: u32| {
+                given.borrow_mut().push(left);
+                elapsed.set(elapsed.get() + takes.min(left));
+                drawn
+            }
+        };
+        let clock = || elapsed.get();
+        assert!(drawn_within(
+            [device(30, true), device(50, true)],
+            100,
+            clock
+        ));
+        assert_eq!(given.take(), [100, 70]);
+        elapsed.set(0);
+        assert!(!drawn_within(
+            [device(500, false), device(0, true), device(0, true)],
+            100,
+            clock
+        ));
+        assert_eq!(given.take(), [100, 0, 0]);
+        elapsed.set(0);
+        assert!(!drawn_within(
+            [device(10, true), device(20, false)],
+            100,
+            clock
+        ));
+        assert_eq!(given.take(), [100, 90]);
+        assert!(drawn_within(Vec::<fn(u32) -> bool>::new(), 100, clock));
+    }
 
     #[test]
     fn only_an_overlay_that_could_not_be_kept_out_is_seen_by_the_capture() {

@@ -106,7 +106,7 @@ impl Runtime {
                 false
             }
         };
-        let uncloaked = drawn.and_then(|()| scene.uncloak());
+        let uncloaked = drawn.and_then(|()| scene.uncloak(&mut notes));
         let foreground = if uncloaked.is_ok() {
             scene.focus_under_cursor()
         } else {

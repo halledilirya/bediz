@@ -1,6 +1,8 @@
 //! One graphics adapter's Direct3D and Direct2D devices, the brushes the overlay draws with, and
 //! the textures and bitmaps made on it.
 
+mod drawn;
+
 use std::mem::ManuallyDrop;
 
 use bediz_core::image::Image;
@@ -29,11 +31,13 @@ use windows::Win32::Graphics::DirectWrite::{
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
-    IDXGIAdapter1, IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISurface, IDXGISwapChain1,
+    IDXGIAdapter1, IDXGIDevice, IDXGIDevice2, IDXGIDevice3, IDXGIFactory2, IDXGISurface,
+    IDXGISwapChain1,
 };
 use windows::core::{Error, Interface, Result};
 
 use super::contrast::{Colours, highlight};
+use drawn::Drawn;
 
 const DIM: D2D1_COLOR_F = D2D1_COLOR_F {
     r: 0.0,
@@ -76,6 +80,7 @@ pub struct Gpu {
     pub words: ID2D1SolidColorBrush,
     pub dashed: ID2D1StrokeStyle,
     pub pixel: ID3D11Texture2D,
+    drawn: Drawn,
 }
 
 impl Gpu {
@@ -141,7 +146,16 @@ impl Gpu {
             words,
             dashed,
             pixel,
+            drawn: Drawn::default(),
         })
+    }
+
+    pub fn signal_when_drawn(&self) -> Result<()> {
+        self.drawn.ask(&self.device.cast::<IDXGIDevice2>()?)
+    }
+
+    pub fn drawn_within(&self, milliseconds: u32) -> bool {
+        self.drawn.within(milliseconds)
     }
 
     pub fn use_colours(&self, colours: Option<&Colours>) {
@@ -390,6 +404,16 @@ pub(crate) mod tests {
     }
 
     fn drawn(gpu: &Gpu, source: &ID2D1Bitmap1, target: &ID2D1Bitmap1) -> Vec<u8> {
+        draw(gpu, source, target);
+        let texture: ID3D11Texture2D = unsafe { target.GetSurface() }.unwrap().cast().unwrap();
+        let whole = Rect::new(0, 0, WIDTH as i32, HEIGHT as i32);
+        readback::read(gpu, &texture, whole)
+            .unwrap()
+            .bgra()
+            .to_vec()
+    }
+
+    fn draw(gpu: &Gpu, source: &ID2D1Bitmap1, target: &ID2D1Bitmap1) {
         let format =
             layout::text_format(&gpu.text, 14.0, DWRITE_FONT_WEIGHT_NORMAL, false).unwrap();
         let text: Vec<u16> = "Ab".encode_utf16().collect();
@@ -424,12 +448,6 @@ pub(crate) mod tests {
         }
         unsafe { gpu.canvas.EndDraw(None, None) }.unwrap();
         unsafe { gpu.canvas.SetTarget(None::<&ID2D1Image>) };
-        let texture: ID3D11Texture2D = unsafe { target.GetSurface() }.unwrap().cast().unwrap();
-        let whole = Rect::new(0, 0, WIDTH as i32, HEIGHT as i32);
-        readback::read(gpu, &texture, whole)
-            .unwrap()
-            .bgra()
-            .to_vec()
     }
 
     #[test]
@@ -446,5 +464,22 @@ pub(crate) mod tests {
         let before = drawn(&gpu, &source, &target);
         gpu.trim().unwrap();
         assert_eq!(drawn(&gpu, &source, &target), before);
+    }
+
+    #[test]
+    fn a_device_signals_each_time_what_it_was_given_is_drawn() {
+        let gpu = warp();
+        let image = Image::from_bgra(WIDTH, HEIGHT, vec![200; (WIDTH * HEIGHT * 4) as usize]);
+        let source = gpu
+            .source_bitmap(&gpu.texture_with(&image.unwrap()).unwrap())
+            .unwrap();
+        let target = gpu.layer_bitmap(WIDTH, HEIGHT).unwrap();
+        for _ in 0..3 {
+            for _ in 0..20 {
+                draw(&gpu, &source, &target);
+            }
+            gpu.signal_when_drawn().unwrap();
+            assert!(gpu.drawn_within(5_000));
+        }
     }
 }

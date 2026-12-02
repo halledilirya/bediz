@@ -97,7 +97,7 @@ impl Runtime {
                 }
             }
         };
-        let shown = drawn.and_then(|()| scene.uncloak());
+        let shown = drawn.and_then(|()| scene.uncloak(&mut notes));
         let uncloaked = self.clock.since(start);
         let foreground = if shown.is_ok() {
             scene.focus_under_cursor()
