@@ -22,6 +22,7 @@ export interface Settings {
   printScreenYields: boolean;
   detectWindows: boolean;
   windowTransparency: boolean;
+  windowShadow: boolean;
   successLabels: boolean;
   enter: string;
   saveFolder: string | null;
@@ -48,6 +49,7 @@ const SWITCHES = [
   "askAboutHotkey",
   "detectWindows",
   "windowTransparency",
+  "windowShadow",
   "successLabels",
   "pinsInCaptures",
   "keepOutOfHistory",
@@ -141,10 +143,15 @@ export async function showSettings(
       indentation.disabled = checked("textJoinLines");
     }
   };
-  const showTransparency = (): void => {
+  const showWindowOptions = (): void => {
     const transparency = control("windowTransparency");
     if (transparency instanceof HTMLInputElement) {
       transparency.disabled = !checked("detectWindows");
+    }
+    const shadow = control("windowShadow");
+    if (shadow instanceof HTMLInputElement) {
+      shadow.disabled =
+        !checked("detectWindows") || !checked("windowTransparency");
     }
   };
   const reading: { installed: string[] | null; chosen: string | null } = {
@@ -222,6 +229,7 @@ export async function showSettings(
       askAboutHotkey: checked("askAboutHotkey"),
       detectWindows: checked("detectWindows"),
       windowTransparency: checked("windowTransparency"),
+      windowShadow: checked("windowShadow"),
       successLabels: checked("successLabels"),
       enter: value("enter"),
       pinsInCaptures: checked("pinsInCaptures"),
@@ -255,7 +263,7 @@ export async function showSettings(
         }
       }
       showIndentation();
-      showTransparency();
+      showWindowOptions();
       reading.chosen = settings.textLanguage;
       showReadingLanguages();
       setValue("language", settings.language ?? "");
@@ -324,8 +332,11 @@ export async function showSettings(
       if (target.name === "textJoinLines") {
         showIndentation();
       }
-      if (target.name === "detectWindows") {
-        showTransparency();
+      if (
+        target.name === "detectWindows" ||
+        target.name === "windowTransparency"
+      ) {
+        showWindowOptions();
       }
       if (target.name === "textLanguage") {
         reading.chosen = value("textLanguage") || null;

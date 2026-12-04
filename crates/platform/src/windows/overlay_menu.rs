@@ -32,6 +32,7 @@ const JOIN_LINES: usize = 12;
 const KEEP_INDENTATION: usize = 13;
 const PIN: usize = 14;
 const TRANSPARENT_BACKGROUND: usize = 15;
+const WINDOW_SHADOW: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -42,6 +43,7 @@ pub enum Choice {
     CopyWords,
     Layout(Layout),
     WindowTransparency(bool),
+    WindowShadow(bool),
     Record,
     CopyColour,
     WholeMonitor,
@@ -57,6 +59,7 @@ pub struct Offer {
     pub picture: bool,
     pub words: Option<Layout>,
     pub window_transparency: Option<bool>,
+    pub window_shadow: Option<bool>,
 }
 
 pub(super) struct OwnedMenu(HMENU);
@@ -191,6 +194,9 @@ pub fn choose(owner: HWND, at: Point, texts: &MenuTexts, offer: &Offer) -> Resul
             menu.separator()?;
             let text = &texts.transparent_background;
             menu.add(TRANSPARENT_BACKGROUND, text, true, transparent)?;
+            if let Some(shadow) = offer.window_shadow {
+                menu.add(WINDOW_SHADOW, &texts.window_shadow, true, shadow)?;
+            }
         }
         menu.separator()?;
         if !offer.picture {
@@ -213,6 +219,7 @@ pub fn choose(owner: HWND, at: Point, texts: &MenuTexts, offer: &Offer) -> Resul
     let shown = Shown {
         layout: offer.words.unwrap_or_default(),
         transparent: offer.window_transparency.unwrap_or_default(),
+        shadow: offer.window_shadow.unwrap_or_default(),
     };
     Ok(choice(chosen, shown))
 }
@@ -221,6 +228,7 @@ pub fn choose(owner: HWND, at: Point, texts: &MenuTexts, offer: &Offer) -> Resul
 struct Shown {
     layout: Layout,
     transparent: bool,
+    shadow: bool,
 }
 
 // Windows puts the default command first, so the action Enter does leads and the rest keep order.
@@ -305,6 +313,7 @@ fn choice(id: i32, shown: Shown) -> Option<Choice> {
             ..layout
         })),
         TRANSPARENT_BACKGROUND => Some(Choice::WindowTransparency(!shown.transparent)),
+        WINDOW_SHADOW => Some(Choice::WindowShadow(!shown.shadow)),
         RECORD => Some(Choice::Record),
         COPY_COLOUR => Some(Choice::CopyColour),
         WHOLE_MONITOR => Some(Choice::WholeMonitor),
@@ -364,6 +373,18 @@ mod tests {
             choice(item, shown(false)),
             Some(Choice::WindowTransparency(true))
         );
+    }
+
+    #[test]
+    fn the_window_shadow_item_turns_its_own_setting_over() {
+        let shown = |shadow: bool| Shown {
+            transparent: true,
+            shadow,
+            ..Shown::default()
+        };
+        let item = WINDOW_SHADOW as i32;
+        assert_eq!(choice(item, shown(true)), Some(Choice::WindowShadow(false)));
+        assert_eq!(choice(item, shown(false)), Some(Choice::WindowShadow(true)));
     }
 
     #[test]

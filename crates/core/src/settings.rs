@@ -28,6 +28,7 @@ pub struct Settings {
     pub print_screen_yields: bool,
     pub detect_windows: bool,
     pub window_transparency: bool,
+    pub window_shadow: bool,
     pub success_labels: bool,
     pub enter: Enter,
     pub save_folder: Option<PathBuf>,
@@ -101,6 +102,7 @@ impl Default for Settings {
             print_screen_yields: false,
             detect_windows: false,
             window_transparency: true,
+            window_shadow: false,
             success_labels: false,
             enter: Enter::CopyAndSave,
             save_folder: None,
@@ -215,6 +217,11 @@ impl Settings {
                 &shown.window_transparency,
                 &wanted.window_transparency,
             ),
+            window_shadow: pick(
+                &self.window_shadow,
+                &shown.window_shadow,
+                &wanted.window_shadow,
+            ),
             success_labels: pick(
                 &self.success_labels,
                 &shown.success_labels,
@@ -326,6 +333,7 @@ mod tests {
         assert!(!settings.print_screen_yields);
         assert!(!settings.detect_windows);
         assert!(settings.window_transparency);
+        assert!(!settings.window_shadow);
         assert!(!settings.success_labels);
         assert_eq!(settings.enter.delivery(), Delivery::COPY_AND_SAVE);
         assert_eq!(settings.save_folder, None);
@@ -363,6 +371,7 @@ mod tests {
         for (field, value) in [
             ("detectWindows", r#""yes""#),
             ("windowTransparency", "1"),
+            ("windowShadow", r#""on""#),
             ("hotkey", r#""Q""#),
             ("gifHotkey", r#""Shift+G""#),
             ("fileName", r#""a/b""#),
@@ -430,6 +439,7 @@ mod tests {
             print_screen_yields: true,
             detect_windows: true,
             window_transparency: false,
+            window_shadow: true,
             success_labels: false,
             enter: Enter::Copy,
             save_folder: Some(PathBuf::from(r"D:\Captures")),
@@ -467,6 +477,7 @@ mod tests {
         assert!(json.contains(r#""textLanguage": "ja-JP""#), "{json}");
         assert!(json.contains(r#""pinsInCaptures": true"#), "{json}");
         assert!(json.contains(r#""windowTransparency": false"#), "{json}");
+        assert!(json.contains(r#""windowShadow": true"#), "{json}");
         assert_eq!(parse(&json), settings);
     }
 
@@ -534,6 +545,7 @@ mod tests {
             ask_about_hotkey: false,
             detect_windows: true,
             window_transparency: false,
+            window_shadow: true,
             success_labels: true,
             enter: Enter::Save,
             save_folder: Some(PathBuf::from(r"E:\Shots")),

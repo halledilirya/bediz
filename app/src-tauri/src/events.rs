@@ -164,6 +164,7 @@ impl Dispatcher {
             }),
             Event::TextLayout(layout) => settings::keep_text_layout(&self.app, *layout),
             Event::WindowTransparency(on) => settings::keep_window_transparency(&self.app, *on),
+            Event::WindowShadow(on) => settings::keep_window_shadow(&self.app, *on),
             Event::HotkeyWhileRecording(shortcut) => update::hotkey_pressed(&self.app, *shortcut),
             Event::StartWithWindows {
                 request, failure, ..
@@ -347,6 +348,7 @@ fn record(log: &Log, event: &Event) {
         Event::LastRegion(_)
         | Event::TextLayout(_)
         | Event::WindowTransparency(_)
+        | Event::WindowShadow(_)
         | Event::Recording(_)
         | Event::Gif(_)
         | Event::Unsaved(_) => {}

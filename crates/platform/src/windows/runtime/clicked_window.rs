@@ -1,12 +1,13 @@
 //! The window a click selected in a screenshot: one frame of it taken just after the click, its
-//! corners and border taken from that frame into what is copied, saved or pinned, or the window
-//! left as shown without one.
+//! corners and border taken from that frame into what is copied, saved or pinned and a shadow
+//! drawn around what is copied or saved, or the window left as shown without one.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bediz_core::geometry::{Point, Rect};
 use bediz_core::image::Image;
 use bediz_core::window_frame::{self, Read, Seen, Settled, Wait};
+use bediz_core::window_shadow::{self, Open, Shadow};
 use bediz_core::window_shape::{self, Area, Outline};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows::core::Result;
@@ -296,6 +297,47 @@ impl Runtime {
         };
         window_shape::take_outline(&mut image, &area, outline, frame, origin);
         image
+    }
+
+    // Read before the overlay closes, which forgets the click; a pin keeps its own border instead.
+    pub(super) fn shadow(&self, shown: Rect) -> Option<Shadow> {
+        let (_, outline, _, _) = self.shaping().filter(|_| self.window_shadow)?;
+        let monitors = self
+            .scene
+            .as_ref()
+            .map_or(&[][..], |scene| scene.monitor_rects());
+        if !window_shadow::shown_whole(shown, monitors) {
+            self.emit_notes(vec![
+                "a clicked window lies partly where no monitor shows it; it is left without a \
+                 shadow"
+                    .to_owned(),
+            ]);
+            return None;
+        }
+        Some(Shadow {
+            scale: outline.scale,
+            open: Open::between(shown, outline.window),
+        })
+    }
+
+    pub(super) fn cast_shadow(&self, image: Image, shadow: Option<Shadow>) -> Image {
+        let Some(shadow) = shadow else {
+            return image;
+        };
+        let started = Instant::now();
+        let Some(cast) = window_shadow::cast(&image, shadow) else {
+            self.emit_notes(vec![
+                "a clicked window's shadow could not be drawn; it is left without one".to_owned(),
+            ]);
+            return image;
+        };
+        let took = started.elapsed().as_millis();
+        self.emit_notes(vec![format!(
+            "a clicked window's shadow drawn in {took} ms, the image {}x{}",
+            cast.width(),
+            cast.height()
+        )]);
+        cast
     }
 
     pub(super) fn window_leaves_alone(&self, area: Rect) -> bool {

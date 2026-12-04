@@ -8,6 +8,7 @@ All notable changes to Bediz are listed here. The format follows [Keep a Changel
 
 - A pin shows a button by one of its corners, just right of the top-right one where there is room: faint while the pointer is over the pin, clear when the pointer is on the button or after you click the pin. A click on the button unfolds Copy, Save, Close and More options in a line from it, downwards beside the pin where there is room. They stay out as you use them and fold away with a second click on the button, Esc (a second Esc closes the pin) or a click outside the pin; a right-click on the button opens the pin's menu. Once a copy or save is done, its icon turns into a checkmark for a moment; until then, and while the checkmark shows, saving again does nothing, so quick clicks save one file.
 - With window highlighting on, a window selected with a click is copied, saved and pinned with its rounded corners on a transparent background, without the wallpaper or windows that showed behind them, whenever Bediz can capture that window on its own. **Transparent background** turns that off, in the settings and in the right-click menu while a clicked window is selected.
+- A window copied or saved on a transparent background can get a soft shadow around it, in a margin that makes the image larger: **Shadow around a clicked window** in the settings, off by default, or **Window shadow** in the right-click menu while such a window is selected. Pins show the window without it.
 
 ### Changed
 

@@ -38,6 +38,7 @@ pub enum Command {
     SetAllocation(Allocation),
     SetWindowDetection(bool),
     SetWindowTransparency(bool),
+    SetWindowShadow(bool),
     SetEnter(Delivery),
     SetSaving {
         folder: Option<PathBuf>,
@@ -150,6 +151,7 @@ pub struct MenuTexts {
     pub join_lines: String,
     pub keep_indentation: String,
     pub transparent_background: String,
+    pub window_shadow: String,
     pub whole_monitor: String,
     pub last_region: String,
     pub cancel: String,
@@ -313,6 +315,7 @@ pub enum Event {
     LastRegion(Rect),
     TextLayout(Layout),
     WindowTransparency(bool),
+    WindowShadow(bool),
     StartWithWindows {
         on: bool,
         request: u64,

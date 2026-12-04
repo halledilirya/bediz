@@ -1,6 +1,6 @@
 //! Everything Bediz decides without calling the OS: selection geometry, marking up, hotkeys,
-//! settings, file names, images and cursors, a clicked window's outline, text and QR codes read
-//! from a selection, pins, copy and save reports, notices, timings and the GIF pipeline.
+//! settings, file names, images and cursors, a clicked window's outline and shadow, text and QR
+//! codes read from a selection, pins, copy and save reports, notices, timings and the GIF pipeline.
 
 pub mod animation;
 pub mod capture;
@@ -22,4 +22,5 @@ pub mod recording;
 pub mod selection;
 pub mod settings;
 pub mod window_frame;
+pub mod window_shadow;
 pub mod window_shape;

@@ -247,6 +247,17 @@ pub fn keep_window_transparency(app: &AppHandle, on: bool) {
     );
 }
 
+pub fn keep_window_shadow(app: &AppHandle, on: bool) {
+    keep_reported(
+        app,
+        |current| Settings {
+            window_shadow: on,
+            ..current.clone()
+        },
+        |kept| Command::SetWindowShadow(kept.window_shadow),
+    );
+}
+
 // A save from the window meanwhile may have sent the platform the value it had before.
 fn keep_reported(
     app: &AppHandle,
@@ -306,6 +317,7 @@ pub fn send(platform: &Platform, settings: &Settings) {
     platform.send(Command::SetAllocation(settings.allocation()));
     platform.send(Command::SetWindowDetection(settings.detect_windows));
     platform.send(Command::SetWindowTransparency(settings.window_transparency));
+    platform.send(Command::SetWindowShadow(settings.window_shadow));
     platform.send(Command::SetEnter(settings.enter.delivery()));
     platform.send(Command::SetSaving {
         folder: settings.save_folder.clone(),

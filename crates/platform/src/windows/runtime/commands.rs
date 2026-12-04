@@ -64,6 +64,7 @@ impl Runtime {
                     self.window_transparency = on;
                     self.follow_click();
                 }
+                Command::SetWindowShadow(on) => self.window_shadow = on,
                 Command::SetEnter(delivery) => self.enter = delivery,
                 Command::SetSaving { folder, file_name } => {
                     self.save_folder = folder;

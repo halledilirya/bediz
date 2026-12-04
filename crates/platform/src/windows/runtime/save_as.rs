@@ -59,10 +59,10 @@ impl Runtime {
         let Some((rect, read)) = self.read_output() else {
             return;
         };
-        let origin = self.origin();
+        let (origin, shadow) = (self.origin(), self.shadow(rect));
         let previous = self.close_overlay(false);
         let image = match read {
-            Ok(image) => image,
+            Ok(image) => self.cast_shadow(image, shadow),
             Err(error) => {
                 foreground::give_back(previous);
                 self.notify(vec![Notice::DeliveryFailed(error)], rect);

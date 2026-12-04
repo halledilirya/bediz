@@ -59,6 +59,7 @@ impl Runtime {
             window_transparency: self
                 .offers_transparency()
                 .then_some(self.window_transparency),
+            window_shadow: self.shapes_window().then_some(self.window_shadow),
         };
         let kept_out = session.purpose().shows_live_screen();
         let (chosen, note) = menu_capture::kept_out_while(kept_out, || {
@@ -82,6 +83,10 @@ impl Runtime {
                 self.window_transparency = on;
                 (self.sink)(Event::WindowTransparency(on));
                 self.follow_click();
+            }
+            Ok(Some(Choice::WindowShadow(on))) => {
+                self.window_shadow = on;
+                (self.sink)(Event::WindowShadow(on));
             }
             Ok(Some(Choice::Record)) => self.record(menu_fade()),
             Ok(Some(Choice::CopyColour)) => self.copy_colour(at),

@@ -68,6 +68,7 @@ impl Texts {
             join_lines: self.get("overlay-menu-join-lines"),
             keep_indentation: self.get("overlay-menu-keep-indentation"),
             transparent_background: self.get("overlay-menu-transparent-background"),
+            window_shadow: self.get("overlay-menu-window-shadow"),
             whole_monitor: self.get("overlay-menu-whole-monitor"),
             last_region: self.get("overlay-menu-last-region"),
             cancel: self.get("overlay-menu-cancel"),
@@ -243,7 +244,7 @@ mod tests {
         include_str!("../../src/gif.ts"),
     ];
 
-    const USED: [&str; 110] = [
+    const USED: [&str; 111] = [
         "settings-title",
         "gif-title",
         "tray-record",
@@ -282,6 +283,7 @@ mod tests {
         "overlay-menu-join-lines",
         "overlay-menu-keep-indentation",
         "overlay-menu-transparent-background",
+        "overlay-menu-window-shadow",
         "overlay-menu-whole-monitor",
         "overlay-menu-last-region",
         "overlay-menu-cancel",

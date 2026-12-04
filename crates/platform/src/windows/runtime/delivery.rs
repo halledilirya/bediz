@@ -38,8 +38,11 @@ impl Runtime {
         let Some((rect, read)) = self.read_output() else {
             return;
         };
-        let origin = self.origin();
+        let (origin, shadow) = (self.origin(), self.shadow(rect));
         let time = clock::local_time();
+        // A large window's shadow takes a while to draw, so the overlay goes first.
+        self.hide();
+        let read = read.map(|image| self.cast_shadow(image, shadow));
         let (width, height) = size_of(&read, rect);
         let target = delivery.save.then(|| Target::Folder {
             folder: self.save_folder.clone(),
@@ -47,7 +50,6 @@ impl Runtime {
         });
         let read = read.map(|image| Pixels::Image(Arc::new(image)));
         self.send_job(rect, origin, read, delivery, target, time);
-        self.hide();
     }
 
     pub(super) fn deliver_pixels(
