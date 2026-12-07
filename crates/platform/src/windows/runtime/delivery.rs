@@ -283,6 +283,9 @@ impl Runtime {
             let mut notices = std::mem::take(&mut tracked.told);
             notices.extend(tracked.report.notices());
             self.notify(notices, tracked.near);
+            if tracked.report.any_failed() {
+                self.quit_failed();
+            }
             if let Origin::Pin(pin) = tracked.origin {
                 self.pin_delivered(pin, tracked.report.done());
             }
@@ -293,6 +296,12 @@ impl Runtime {
         self.reports
             .iter()
             .any(|tracked| tracked.origin == origin && tracked.report.waiting().save)
+    }
+
+    pub(super) fn deliveries_waiting(&self) -> bool {
+        self.reports
+            .iter()
+            .any(|tracked| holds_quit(tracked.report.waiting(), self.asks_where(tracked.job)))
     }
 
     pub(super) fn copying(&self, origin: Origin) -> impl Iterator<Item = u64> + '_ {
@@ -325,5 +334,29 @@ fn size_of(read: &Result<Image, DeliveryError>, rect: Rect) -> (u32, u32) {
     match read {
         Ok(image) => (image.width(), image.height()),
         Err(_) => (rect.width(), rect.height()),
+    }
+}
+
+// A save waiting on the user's Save as answer is left out, or it would hold a quit forever.
+fn holds_quit(waiting: Delivery, asks_where: bool) -> bool {
+    waiting.copy || (waiting.save && !asks_where)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_back_in_the_save_as_dialog_does_not_hold_a_quit_but_a_copy_beside_it_does() {
+        assert!(holds_quit(Delivery::SAVE, false));
+        assert!(!holds_quit(Delivery::SAVE, true));
+        assert!(holds_quit(Delivery::COPY_AND_SAVE, true));
+        assert!(!holds_quit(
+            Delivery {
+                copy: false,
+                save: false
+            },
+            false
+        ));
     }
 }

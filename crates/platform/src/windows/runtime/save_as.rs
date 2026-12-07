@@ -129,6 +129,16 @@ impl Runtime {
             .is_some_and(|pending| pending.saves_pin(pin))
     }
 
+    pub(super) fn asks_where(&self, job: u64) -> bool {
+        self.save_as
+            .iter()
+            .chain(self.waiting.iter().map(|waiting| &waiting.pending))
+            .any(|pending| match pending.unsaved {
+                Unsaved::Encoded { job: asked, .. } => asked == job,
+                Unsaved::Pixels(_) => false,
+            })
+    }
+
     pub(super) fn take_accepted_saves(&mut self) -> Vec<(u64, Png, PathBuf)> {
         accepted(self.save_as.take(), std::mem::take(&mut self.waiting))
     }

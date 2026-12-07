@@ -365,7 +365,7 @@ fn record(log: &Log, event: &Event) {
             }
         )),
         Event::ReadyToQuit => log.info("quitting"),
-        Event::QuitCancelled => log.warn("quitting was given up: a GIF could not be saved"),
+        Event::QuitCancelled => log.warn("quitting was given up so a failure can be seen"),
         Event::StartWithWindows { on, failure, .. } => {
             let wanted = if *on { "on" } else { "off" };
             match failure {

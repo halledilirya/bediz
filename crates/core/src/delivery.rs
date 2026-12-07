@@ -246,6 +246,12 @@ impl Report {
         }
     }
 
+    pub fn any_failed(&self) -> bool {
+        self.failed.is_some()
+            || matches!(self.copy, Part::Failed(_))
+            || matches!(self.save, Part::Failed(_))
+    }
+
     pub fn done(&self) -> Delivery {
         Delivery {
             copy: self.failed.is_none() && matches!(self.copy, Part::Done),
@@ -312,6 +318,24 @@ mod tests {
         let mut unread = Report::new(Delivery::SAVE);
         unread.failed(DeliveryError::Busy);
         assert_eq!(unread.done(), NOTHING);
+    }
+
+    #[test]
+    fn a_report_failed_when_any_part_or_the_whole_failed_but_not_when_superseded() {
+        let mut superseded = Report::new(Delivery::COPY_AND_SAVE);
+        superseded.superseded();
+        superseded.saved(Ok(()));
+        assert!(!superseded.any_failed());
+        let mut copy = Report::new(Delivery::COPY_AND_SAVE);
+        copy.saved(Ok(()));
+        copy.copied(Err(CopyError::Busy));
+        assert!(copy.any_failed());
+        let mut save = Report::new(Delivery::SAVE);
+        save.saved(Err(SaveError::FolderMissing));
+        assert!(save.any_failed());
+        let mut unread = Report::new(Delivery::COPY);
+        unread.failed(DeliveryError::Busy);
+        assert!(unread.any_failed());
     }
 
     #[test]

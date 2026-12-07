@@ -1,5 +1,6 @@
-//! Quitting while a GIF is unsaved: waits for it to be written or discards it, tells the app how
-//! far the writing has got, and when it can close or must stay because a GIF failed.
+//! Quitting: waits for an unsaved GIF to be written or discards it, then ends a scrolling capture
+//! as Enter does and waits for the copies and saves under way; tells the app how far the writing
+//! has got, and when it can close or must stay because something failed.
 
 use bediz_core::recording;
 
@@ -31,7 +32,7 @@ enum News {
 }
 
 impl Quitting {
-    // A GIF that could not be saved or deleted stops the quit, so its error is seen before Bediz closes.
+    // A GIF, copy or save that failed stops the quit, so its error is seen first.
     fn news(&mut self, left: Left) -> Option<News> {
         if self.failed {
             return Some(News::Failed);
@@ -44,6 +45,11 @@ impl Quitting {
             return Some(News::Unsaved(left.percent));
         }
         (!left.pending && !left.copying).then_some(News::Ready)
+    }
+
+    // Ended only once no GIF is unsaved, so Cancel in the GIF question leaves the capture open.
+    fn ends_capture(&self, unsaved: bool) -> bool {
+        !self.failed && !unsaved
     }
 }
 
@@ -91,15 +97,24 @@ impl Runtime {
         if self.quit.is_none() {
             return;
         }
+        let unsaved = self.recording.is_some()
+            || self
+                .finishing
+                .iter()
+                .any(|finishing| finishing.written_share().is_some());
+        if self
+            .quit
+            .as_ref()
+            .is_some_and(|quit| quit.ends_capture(unsaved))
+        {
+            self.end_scrolling(Some(self.enter), None);
+        }
         let left = Left {
-            unsaved: self.recording.is_some()
-                || self
-                    .finishing
-                    .iter()
-                    .any(|finishing| finishing.written_share().is_some()),
+            unsaved,
             pending: self.recording.is_some()
                 || !self.finishing.is_empty()
-                || !self.deleting.is_empty(),
+                || !self.deleting.is_empty()
+                || self.deliveries_waiting(),
             copying: self.clipboard.is_some(),
             percent: recording::written_together(
                 self.finishing.iter().filter_map(Finishing::written_share),
@@ -172,6 +187,15 @@ mod tests {
             quit.news(left(false, false, false, None)),
             Some(News::Failed)
         );
+    }
+
+    #[test]
+    fn a_scrolling_capture_is_ended_only_once_no_gif_is_unsaved_and_nothing_failed() {
+        let mut quit = Quitting::default();
+        assert!(!quit.ends_capture(true));
+        assert!(quit.ends_capture(false));
+        quit.failed = true;
+        assert!(!quit.ends_capture(false));
     }
 
     #[test]

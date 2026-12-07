@@ -212,6 +212,9 @@ impl Runtime {
     }
 
     fn copy_settled(&mut self, copied: Copied, result: Result<(), CopyError>) {
+        if result.is_err() {
+            self.quit_failed();
+        }
         match copied {
             Copied::Image { job } => {
                 if result.is_ok() {
