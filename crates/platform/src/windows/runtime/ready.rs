@@ -82,7 +82,7 @@ impl Runtime {
         if self
             .ready
             .as_ref()
-            .is_none_or(|bar| !bar.controls.suits(dpi, work))
+            .is_none_or(|bar| !bar.controls.suits(Stage::Ready, dpi, work))
         {
             self.ready = None;
             match Controls::create(self.instance, Stage::Ready, area, work, dpi, texts, None) {

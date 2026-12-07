@@ -1,5 +1,5 @@
-//! Cuts the recorded area out of a captured frame on the GPU and scales it to the GIF's size,
-//! with HDR frames brought to the sRGB colours an SDR screen shows.
+//! Cuts the recorded area out of a captured frame on the GPU, scaled to the GIF's size or kept
+//! whole for a scrolling capture, with HDR frames brought to the sRGB colours an SDR screen shows.
 
 use bediz_core::capture::Pixels;
 use bediz_core::geometry::Rect;

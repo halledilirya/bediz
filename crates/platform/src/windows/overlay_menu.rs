@@ -1,6 +1,6 @@
-//! The overlay's menus, from parts a pin's menu shares: the context menu that copies, saves, pins
-//! or records the selection, copies its text and sets how its lines or a clicked window come out,
-//! copies a colour, picks the whole monitor or last region, or cancels; and the marks' colour.
+//! The overlay's menus, from parts a pin's menu shares: the context menu that copies, saves,
+//! pins, records or scrolls the selection, copies its text, sets how its lines or a clicked window
+//! come out, copies a colour, picks the whole monitor or last region or cancels; and marks' colour.
 
 use bediz_core::delivery::Delivery;
 use bediz_core::geometry::{Point, Rect};
@@ -33,6 +33,7 @@ const KEEP_INDENTATION: usize = 13;
 const PIN: usize = 14;
 const TRANSPARENT_BACKGROUND: usize = 15;
 const WINDOW_SHADOW: usize = 16;
+const SCROLL: usize = 17;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -45,6 +46,7 @@ pub enum Choice {
     WindowTransparency(bool),
     WindowShadow(bool),
     Record,
+    Scroll,
     CopyColour,
     WholeMonitor,
     LastRegion,
@@ -57,6 +59,7 @@ pub struct Offer {
     pub enter: Delivery,
     pub recording: bool,
     pub picture: bool,
+    pub marked: bool,
     pub words: Option<Layout>,
     pub window_transparency: Option<bool>,
     pub window_shadow: Option<bool>,
@@ -201,6 +204,7 @@ pub fn choose(owner: HWND, at: Point, texts: &MenuTexts, offer: &Offer) -> Resul
         menu.separator()?;
         if !offer.picture {
             menu.item(RECORD, &texts.record, "", true)?;
+            menu.item(SCROLL, &texts.scroll_capture, "", !offer.marked)?;
             menu.separator()?;
         }
         unsafe { SetMenuDefaultItem(menu.0, item_for(offer.enter) as u32, 0) }?;
@@ -315,6 +319,7 @@ fn choice(id: i32, shown: Shown) -> Option<Choice> {
         TRANSPARENT_BACKGROUND => Some(Choice::WindowTransparency(!shown.transparent)),
         WINDOW_SHADOW => Some(Choice::WindowShadow(!shown.shadow)),
         RECORD => Some(Choice::Record),
+        SCROLL => Some(Choice::Scroll),
         COPY_COLOUR => Some(Choice::CopyColour),
         WHOLE_MONITOR => Some(Choice::WholeMonitor),
         LAST_REGION => Some(Choice::LastRegion),
@@ -408,6 +413,7 @@ mod tests {
         assert_eq!(chosen(LAST_REGION), Some(Choice::LastRegion));
         assert_eq!(chosen(CANCEL), Some(Choice::Cancel));
         assert_eq!(chosen(RECORD), Some(Choice::Record));
+        assert_eq!(chosen(SCROLL), Some(Choice::Scroll));
         assert_eq!(chosen(PIN), Some(Choice::Pin));
         assert_eq!(chosen(READ_TEXT), Some(Choice::ReadText));
         assert_eq!(chosen(COPY_WORDS), Some(Choice::CopyWords));

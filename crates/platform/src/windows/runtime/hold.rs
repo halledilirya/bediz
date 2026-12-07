@@ -80,7 +80,7 @@ impl Barrier for Runtime {
             selection: self.session.is_some(),
             delay: self.delay.is_some(),
             save_as: self.save_as.is_some(),
-            recording: self.recording.is_some(),
+            recording: self.recording.is_some() || self.scrolling.is_some(),
             writing: !self.finishing.is_empty(),
             deleting: !self.deleting.is_empty(),
         }

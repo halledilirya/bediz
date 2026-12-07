@@ -192,12 +192,12 @@ impl Runtime {
         });
         match (chosen, pending.unsaved) {
             (Ok(Some(target)), Unsaved::Pixels(pixels)) => self.send_job(
-                pending.rect,
-                pending.origin,
+                (pending.rect, pending.origin),
                 Ok(pixels),
                 Delivery::SAVE,
                 Some(target),
                 pending.time,
+                Vec::new(),
             ),
             (Ok(Some(target)), Unsaved::Encoded { job, png, .. }) => {
                 let save = Save {

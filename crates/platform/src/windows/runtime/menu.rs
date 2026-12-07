@@ -55,6 +55,7 @@ impl Runtime {
             enter: session.enter(),
             recording: session.purpose() == Purpose::Recording,
             picture: session.purpose() == Purpose::Picture,
+            marked: !session.marking().markup().is_empty(),
             words: session.shows_words().then_some(self.text_layout),
             window_transparency: self
                 .offers_transparency()
@@ -89,6 +90,7 @@ impl Runtime {
                 (self.sink)(Event::WindowShadow(on));
             }
             Ok(Some(Choice::Record)) => self.record(menu_fade()),
+            Ok(Some(Choice::Scroll)) => self.capture_scrolling(menu_fade()),
             Ok(Some(Choice::CopyColour)) => self.copy_colour(at),
             Ok(Some(Choice::WholeMonitor)) => {
                 self.reselect(|session, scene| session.select_whole_monitor(scene, at));

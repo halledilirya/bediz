@@ -1,5 +1,5 @@
-//! Copies and saves a selection or a pin through the worker thread, keeps a report for each until
-//! both have ended, and saves what was accepted before a quit.
+//! Copies and saves a selection, a pin or a scrolling capture through the worker thread, keeps a
+//! report for each until both have ended, and saves what was accepted before a quit.
 
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ pub(super) struct Tracked {
     origin: Origin,
     ticket: Option<u64>,
     report: Report,
+    told: Vec<Notice>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +50,7 @@ impl Runtime {
             stem: self.file_name.stem(&time, width, height),
         });
         let read = read.map(|image| Pixels::Image(Arc::new(image)));
-        self.send_job(rect, origin, read, delivery, target, time);
+        self.send_job((rect, origin), read, delivery, target, time, Vec::new());
     }
 
     pub(super) fn deliver_pixels(
@@ -65,7 +66,14 @@ impl Runtime {
             folder: self.save_folder.clone(),
             stem: self.file_name.stem(&time, width, height),
         });
-        self.send_job(near, Origin::Pin(pin), Ok(pixels), delivery, target, time);
+        self.send_job(
+            (near, Origin::Pin(pin)),
+            Ok(pixels),
+            delivery,
+            target,
+            time,
+            Vec::new(),
+        );
     }
 
     // An opened picture is shown wherever it fits, so where it lay is no region to select again.
@@ -138,12 +146,12 @@ impl Runtime {
 
     pub(super) fn send_job(
         &mut self,
-        rect: Rect,
-        origin: Origin,
+        (rect, origin): (Rect, Origin),
         read: Result<Pixels, DeliveryError>,
         delivery: Delivery,
         save: Option<Target>,
         time: LocalTime,
+        told: Vec<Notice>,
     ) {
         self.deliveries = self.deliveries.wrapping_add(1);
         let job = self.deliveries;
@@ -154,6 +162,7 @@ impl Runtime {
             origin,
             ticket,
             report: Report::new(delivery),
+            told,
         });
         let pixels = match read {
             Ok(pixels) => pixels,
@@ -270,8 +279,10 @@ impl Runtime {
             tracked.report.is_complete()
         });
         if complete {
-            let tracked = self.reports.swap_remove(index);
-            self.notify(tracked.report.notices(), tracked.near);
+            let mut tracked = self.reports.swap_remove(index);
+            let mut notices = std::mem::take(&mut tracked.told);
+            notices.extend(tracked.report.notices());
+            self.notify(notices, tracked.near);
             if let Origin::Pin(pin) = tracked.origin {
                 self.pin_delivered(pin, tracked.report.done());
             }

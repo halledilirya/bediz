@@ -1,6 +1,7 @@
-//! The bar of buttons beside a selection: the marking-up tools for a screenshot, start, lock and
-//! cancel before a recording, and pause, finish, restart and discard with its clock during one.
+//! The bar of buttons beside a selection, while marking up, before and during a recording and
+//! during a scrolling capture: its window, its place, the clock or size it shows and its buttons.
 
+mod buttons;
 pub mod drag;
 mod fonts;
 mod layout;
@@ -10,7 +11,7 @@ mod tooltips;
 use std::ffi::c_void;
 
 use bediz_core::geometry::{Point, Rect};
-use bediz_core::markup::{Colour, Tool};
+use bediz_core::markup::Colour;
 use bediz_core::recording;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -19,267 +20,32 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{HFONT, RDW_ALLCHILDREN, RDW_INVALIDATE, RedrawWindow};
 use windows::Win32::System::SystemServices::{SS_CENTER, SS_CENTERIMAGE};
+use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_OWNERDRAW, CreateWindowExW, GetWindowRect, HMENU, HWND_TOPMOST, IsChild, SW_HIDE, SW_SHOWNA,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, SetWindowDisplayAffinity,
-    SetWindowPos, SetWindowTextW, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_SETFONT, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYOUTRTL, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    BS_OWNERDRAW, CreateWindowExW, GetDlgItem, GetWindowRect, HMENU, HWND_TOPMOST, IsChild,
+    SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW,
+    SetWindowDisplayAffinity, SetWindowPos, SetWindowTextW, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYOUTRTL,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use crate::event::MenuTexts;
 use crate::windows::monitor::scale_of;
 use crate::windows::window_class::{CONTROLS_CLASS, OwnedWindow};
+use buttons::Face;
+pub use buttons::{Button, Stage};
 use fonts::{Font, icon_font, measure, message_font};
 use layout::{Content, layout};
 
 const DISTANCE: f32 = 10.0;
 const LONGEST_TIME: &str = "00:00";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stage {
-    Ready,
-    Recording,
-    Markup,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Button {
-    Start = 1,
-    Pause = 2,
-    Resume = 3,
-    Finish = 4,
-    Restart = 5,
-    Cancel = 6,
-    Discard = 7,
-    Lock = 8,
-    Unlock = 9,
-    Pen = 10,
-    Highlighter = 11,
-    Line = 12,
-    Arrow = 13,
-    Rectangle = 14,
-    Ellipse = 15,
-    Text = 16,
-    Step = 17,
-    Redact = 18,
-    Blur = 19,
-    Pixelate = 20,
-    Colour = 21,
-    Undo = 22,
-    Redo = 23,
-    Copy = 24,
-    Save = 25,
-    ReadText = 26,
-    Pin = 27,
-}
+const WIDEST_SIDE: u32 = 88_888;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     Press(Button),
     Close,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Face {
-    Labelled,
-    Square,
-    Glyph(u16),
-    Step,
-    Swatch,
-}
-
-impl Stage {
-    fn slots(self) -> &'static [&'static [Button]] {
-        match self {
-            Self::Ready => &[
-                &[Button::Start],
-                &[Button::Lock, Button::Unlock],
-                &[Button::Cancel],
-            ],
-            Self::Recording => &[
-                &[Button::Pause, Button::Resume],
-                &[Button::Finish],
-                &[Button::Restart],
-                &[Button::Discard],
-            ],
-            Self::Markup => &[
-                &[Button::Pen],
-                &[Button::Highlighter],
-                &[Button::Line],
-                &[Button::Arrow],
-                &[Button::Rectangle],
-                &[Button::Ellipse],
-                &[Button::Text],
-                &[Button::Step],
-                &[Button::Redact],
-                &[Button::Blur],
-                &[Button::Pixelate],
-                &[Button::Colour],
-                &[Button::Undo],
-                &[Button::Redo],
-                &[Button::Copy],
-                &[Button::Pin],
-                &[Button::ReadText],
-                &[Button::Save],
-                &[Button::Cancel],
-            ],
-        }
-    }
-}
-
-impl Button {
-    const ALL: [Self; 27] = [
-        Self::Start,
-        Self::Pause,
-        Self::Resume,
-        Self::Finish,
-        Self::Restart,
-        Self::Cancel,
-        Self::Discard,
-        Self::Lock,
-        Self::Unlock,
-        Self::Pen,
-        Self::Highlighter,
-        Self::Line,
-        Self::Arrow,
-        Self::Rectangle,
-        Self::Ellipse,
-        Self::Text,
-        Self::Step,
-        Self::Redact,
-        Self::Blur,
-        Self::Pixelate,
-        Self::Colour,
-        Self::Undo,
-        Self::Redo,
-        Self::Copy,
-        Self::Save,
-        Self::ReadText,
-        Self::Pin,
-    ];
-
-    pub fn from_id(id: u16) -> Option<Self> {
-        Self::ALL.into_iter().find(|button| button.id() == id)
-    }
-
-    pub fn for_tool(tool: Tool) -> Self {
-        match tool {
-            Tool::Pen => Self::Pen,
-            Tool::Highlighter => Self::Highlighter,
-            Tool::Line => Self::Line,
-            Tool::Arrow => Self::Arrow,
-            Tool::Rectangle => Self::Rectangle,
-            Tool::Ellipse => Self::Ellipse,
-            Tool::Text => Self::Text,
-            Tool::Step => Self::Step,
-            Tool::Redact => Self::Redact,
-            Tool::Blur => Self::Blur,
-            Tool::Pixelate => Self::Pixelate,
-        }
-    }
-
-    pub fn tool(self) -> Option<Tool> {
-        Tool::ALL
-            .into_iter()
-            .find(|tool| Self::for_tool(*tool) == self)
-    }
-
-    fn id(self) -> u16 {
-        self as u16
-    }
-
-    fn face(self) -> Face {
-        match self {
-            Self::Start => Face::Labelled,
-            Self::Finish => Face::Square,
-            Self::Step => Face::Step,
-            Self::Colour => Face::Swatch,
-            Self::Pause => Face::Glyph(0xE769),
-            Self::Resume => Face::Glyph(0xE768),
-            Self::Restart => Face::Glyph(0xE72C),
-            Self::Cancel => Face::Glyph(0xE711),
-            Self::Discard => Face::Glyph(0xE74D),
-            Self::Lock => Face::Glyph(0xE72E),
-            Self::Unlock => Face::Glyph(0xE785),
-            Self::Pen => Face::Glyph(0xED63),
-            Self::Highlighter => Face::Glyph(0xED64),
-            Self::Line => Face::Glyph(0xE738),
-            Self::Arrow => Face::Glyph(0xE72A),
-            Self::Rectangle => Face::Glyph(0xE739),
-            Self::Ellipse => Face::Glyph(0xEA3A),
-            Self::Text => Face::Glyph(0xE8D2),
-            Self::Redact => Face::Glyph(0xE71A),
-            Self::Blur => Face::Glyph(0xED1A),
-            Self::Pixelate => Face::Glyph(0xF0E2),
-            Self::Undo => Face::Glyph(0xE7A7),
-            Self::Redo => Face::Glyph(0xE7A6),
-            Self::Copy => Face::Glyph(0xE8C8),
-            Self::Save => Face::Glyph(0xE74E),
-            Self::ReadText => Face::Glyph(0xE8FE),
-            Self::Pin => Face::Glyph(0xE718),
-        }
-    }
-
-    fn text(self, texts: &MenuTexts) -> &str {
-        match self {
-            Self::Start => &texts.start_recording,
-            Self::Pause => &texts.pause_recording,
-            Self::Resume => &texts.resume_recording,
-            Self::Finish => &texts.finish_recording,
-            Self::Restart => &texts.restart_recording,
-            Self::Cancel => &texts.cancel_recording,
-            Self::Discard => &texts.discard_recording,
-            Self::Lock => &texts.lock_area,
-            Self::Unlock => &texts.unlock_area,
-            Self::Pen => &texts.markup.pen,
-            Self::Highlighter => &texts.markup.highlighter,
-            Self::Line => &texts.markup.line,
-            Self::Arrow => &texts.markup.arrow,
-            Self::Rectangle => &texts.markup.rectangle,
-            Self::Ellipse => &texts.markup.ellipse,
-            Self::Text => &texts.markup.text,
-            Self::Step => &texts.markup.step,
-            Self::Redact => &texts.markup.redact,
-            Self::Blur => &texts.markup.blur,
-            Self::Pixelate => &texts.markup.pixelate,
-            Self::Colour => &texts.markup.colour,
-            Self::Undo => &texts.markup.undo,
-            Self::Redo => &texts.markup.redo,
-            Self::Copy => &texts.copy,
-            Self::Save => &texts.save,
-            Self::ReadText => &texts.read_text,
-            Self::Pin => &texts.pin,
-        }
-    }
-
-    fn key(self, stage: Stage) -> Option<String> {
-        if stage != Stage::Markup {
-            return None;
-        }
-        if let Some(tool) = self.tool() {
-            return Some(tool.key().to_string());
-        }
-        let key = match self {
-            Self::Undo => "Ctrl+Z",
-            Self::Redo => "Ctrl+Y",
-            Self::Copy => "Ctrl+C",
-            Self::Save => "Ctrl+S",
-            Self::ReadText => "O",
-            Self::Pin => "F3",
-            Self::Cancel => "Esc",
-            _ => return None,
-        };
-        Some(key.to_owned())
-    }
-
-    fn label(self, stage: Stage, texts: &MenuTexts) -> String {
-        match self.key(stage) {
-            Some(key) => format!("{} ({key})", self.text(texts)),
-            None => self.text(texts).to_owned(),
-        }
-    }
 }
 
 pub struct Controls {
@@ -289,6 +55,7 @@ pub struct Controls {
     _font: Font,
     _icons: Option<Font>,
     _tips: Vec<Vec<u16>>,
+    stage: Stage,
     dpi: u32,
     width: u32,
     height: u32,
@@ -314,12 +81,14 @@ impl Controls {
             .iter()
             .map(|slot| content(slot, &font, icons.is_some(), texts))
             .collect();
-        let time_width = (stage == Stage::Recording).then(|| {
-            measure(&font, &[LONGEST_TIME])
-                .first()
-                .copied()
-                .unwrap_or(0)
-        });
+        let widest_size = texts.selection_size_of(WIDEST_SIDE, WIDEST_SIDE);
+        let texts_shown = match stage {
+            Stage::Scrolling => vec![widest_size.as_str(), texts.scroll_back.as_str()],
+            _ => vec![LONGEST_TIME],
+        };
+        let time_width = stage
+            .shows_text()
+            .then(|| measure(&font, &texts_shown).into_iter().max().unwrap_or(0));
         let room = i32::try_from(work.width()).unwrap_or(i32::MAX);
         let layout = layout(scale, time_width, &contents, room);
         let width = u32::try_from(layout.width).unwrap_or(0);
@@ -331,7 +100,8 @@ impl Controls {
         let title = match stage {
             Stage::Ready => &texts.record,
             Stage::Recording => &texts.recording,
-            Stage::Markup => &texts.markup.title,
+            Stage::Markup | Stage::PictureMarkup => &texts.markup.title,
+            Stage::Scrolling => &texts.scroll_capture,
         };
         let mut extended = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         if texts.right_to_left {
@@ -434,6 +204,7 @@ impl Controls {
             _font: font,
             _icons: icons,
             _tips: tips,
+            stage,
             dpi,
             width,
             height,
@@ -446,8 +217,12 @@ impl Controls {
         self.window.0
     }
 
-    pub fn suits(&self, dpi: u32, work: Rect) -> bool {
-        self.dpi == dpi && self.work.width() == work.width()
+    pub fn stage(&self) -> Stage {
+        self.stage
+    }
+
+    pub fn suits(&self, stage: Stage, dpi: u32, work: Rect) -> bool {
+        self.stage == stage && self.dpi == dpi && self.work.width() == work.width()
     }
 
     pub fn work(&self) -> Rect {
@@ -530,6 +305,12 @@ impl Controls {
         };
     }
 
+    pub fn enable(&self, button: Button, enabled: bool) {
+        if let Ok(control) = unsafe { GetDlgItem(Some(self.window.0), i32::from(button.id())) } {
+            let _ = unsafe { EnableWindow(control, enabled) };
+        }
+    }
+
     pub fn show_toggled(&self, toggled: bool) {
         let Some((first, second)) = self.toggle else {
             return;
@@ -593,96 +374,4 @@ fn child(
 
 fn pixels(value: f32, scale: f32) -> i32 {
     (value * scale).round() as i32
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_button_is_found_by_its_id() {
-        for button in Button::ALL {
-            assert_eq!(Button::from_id(button.id()), Some(button));
-        }
-        assert_eq!(Button::from_id(0), None);
-        assert_eq!(Button::from_id(28), None);
-    }
-
-    #[test]
-    fn every_tool_has_a_button_on_the_markup_bar() {
-        let markup: Vec<Button> = Stage::Markup
-            .slots()
-            .iter()
-            .flat_map(|slot| slot.iter().copied())
-            .collect();
-        for tool in Tool::ALL {
-            let button = Button::for_tool(tool);
-            assert_eq!(button.tool(), Some(tool));
-            assert!(markup.contains(&button), "{tool:?}");
-        }
-        assert_eq!(Button::Colour.tool(), None);
-        assert!(markup.contains(&Button::Cancel));
-        assert!(markup.contains(&Button::Pin));
-        assert!(Stage::Markup.slots().iter().all(|slot| slot.len() == 1));
-    }
-
-    #[test]
-    fn markup_buttons_name_their_key_and_recording_buttons_do_not() {
-        assert_eq!(Button::Arrow.key(Stage::Markup), Some("A".to_owned()));
-        assert_eq!(Button::Undo.key(Stage::Markup), Some("Ctrl+Z".to_owned()));
-        assert_eq!(Button::Cancel.key(Stage::Markup), Some("Esc".to_owned()));
-        assert_eq!(Button::Pin.key(Stage::Markup), Some("F3".to_owned()));
-        assert_eq!(Button::Colour.key(Stage::Markup), None);
-        assert_eq!(Button::Cancel.key(Stage::Ready), None);
-    }
-
-    #[test]
-    fn the_stages_offer_their_buttons() {
-        assert_eq!(
-            Stage::Ready.slots(),
-            [
-                [Button::Start].as_slice(),
-                [Button::Lock, Button::Unlock].as_slice(),
-                [Button::Cancel].as_slice(),
-            ]
-        );
-        assert_eq!(
-            Stage::Recording.slots(),
-            [
-                [Button::Pause, Button::Resume].as_slice(),
-                [Button::Finish].as_slice(),
-                [Button::Restart].as_slice(),
-                [Button::Discard].as_slice(),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_slot_holds_one_button_or_a_pair_that_takes_turns() {
-        for stage in [Stage::Ready, Stage::Recording] {
-            assert!(
-                stage
-                    .slots()
-                    .iter()
-                    .all(|slot| (1..=2).contains(&slot.len()))
-            );
-            assert_eq!(
-                stage.slots().iter().filter(|slot| slot.len() == 2).count(),
-                1
-            );
-        }
-    }
-
-    #[test]
-    fn only_start_shows_its_text_and_the_rest_show_icons() {
-        for button in Button::ALL {
-            let labelled = button.face() == Face::Labelled;
-            assert_eq!(labelled, button == Button::Start, "{button:?}");
-        }
-        assert_eq!(Button::Finish.face(), Face::Square);
-        assert_eq!(Button::Pause.face(), Face::Glyph(0xE769));
-        assert_eq!(Button::Resume.face(), Face::Glyph(0xE768));
-        assert_eq!(Button::Lock.face(), Face::Glyph(0xE72E));
-        assert_eq!(Button::Unlock.face(), Face::Glyph(0xE785));
-    }
 }

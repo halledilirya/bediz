@@ -1,5 +1,6 @@
 //! What the screenshot and GIF shortcuts do when pressed: open the overlay, act as the key they are
-//! inside it or a pin, or stop a recording, and report what a press tells of the key's registration.
+//! inside it or a pin, stop a recording or end a scrolling capture, and report what a press tells
+//! of the key's registration.
 
 use std::time::Duration;
 
@@ -18,6 +19,8 @@ impl Runtime {
             (self.sink)(Event::HotkeyWhileRecording(Shortcut::Region));
         } else if self.recording.is_some() {
             self.stop_recording(None);
+        } else if self.scrolling.is_some() {
+            self.end_scrolling(Some(self.enter), None);
         } else if self.session.is_some() {
             if !self.locked() {
                 self.press_in_overlay(keys);
@@ -39,6 +42,8 @@ impl Runtime {
             (self.sink)(Event::HotkeyWhileRecording(Shortcut::Gif));
         } else if self.recording.is_some() {
             self.stop_recording(None);
+        } else if self.scrolling.is_some() {
+            // A GIF neither starts over a scrolling capture nor ends one, which copies or saves.
         } else if let Some(session) = &self.session {
             if session.settled().is_some() {
                 self.record(Duration::ZERO);

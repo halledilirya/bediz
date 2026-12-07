@@ -83,6 +83,8 @@ impl Texts {
             discard_recording: self.get("recording-discard"),
             lock_area: self.get("recording-lock"),
             unlock_area: self.get("recording-unlock"),
+            scroll_capture: self.get("scrolling-title"),
+            scroll_back: self.get("scrolling-back"),
             selection_size: self.sized("overlay-selection-size"),
             images: self.get("open-images"),
             pin: self.get("overlay-menu-pin"),
@@ -227,6 +229,7 @@ mod tests {
     use bediz_core::delivery::{CopyError, DeliveryError, SaveError};
     use bediz_core::picture::OpenError;
     use bediz_core::recording::{RecordingStop, TimeLimit};
+    use bediz_core::scroll::ScrollStop;
 
     use super::*;
 
@@ -244,7 +247,7 @@ mod tests {
         include_str!("../../src/gif.ts"),
     ];
 
-    const USED: [&str; 111] = [
+    const USED: [&str; 113] = [
         "settings-title",
         "gif-title",
         "tray-record",
@@ -299,6 +302,8 @@ mod tests {
         "recording-discard",
         "recording-lock",
         "recording-unlock",
+        "scrolling-title",
+        "scrolling-back",
         "markup-title",
         "markup-pen",
         "markup-highlighter",
@@ -636,6 +641,9 @@ price = Costs $5
             Notice::RecordingStopped(RecordingStop::TimeLimit(TimeLimit::default().duration())),
             Notice::RecordingStopped(RecordingStop::Memory),
             Notice::RecordingStopped(RecordingStop::Display),
+            Notice::ScrollingStopped(ScrollStop::Longest),
+            Notice::ScrollingStopped(ScrollStop::Memory),
+            Notice::ScrollingStopped(ScrollStop::Display),
             Notice::TextCopied,
             Notice::CodeCopied(reason()),
             Notice::CodesCopied(reason()),

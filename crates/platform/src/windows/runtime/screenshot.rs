@@ -153,7 +153,7 @@ impl Runtime {
     }
 
     pub(super) fn can_open(&self) -> bool {
-        self.session.is_none() && !self.held && self.recording.is_none()
+        self.session.is_none() && !self.held && self.recording.is_none() && self.scrolling.is_none()
     }
 
     pub(super) fn capture_failed(&self, reason: String) {

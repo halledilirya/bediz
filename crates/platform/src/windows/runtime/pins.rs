@@ -360,6 +360,7 @@ impl Runtime {
     fn keep_frames_on_top(&self) {
         let raised = [
             self.recording.as_ref().map(|recording| recording.reveal()),
+            self.scrolling.as_ref().map(|scrolling| scrolling.reveal()),
             self.ready.as_ref().map(|bar| bar.raise()),
         ];
         let notes = raised

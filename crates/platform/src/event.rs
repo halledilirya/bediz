@@ -166,6 +166,8 @@ pub struct MenuTexts {
     pub discard_recording: String,
     pub lock_area: String,
     pub unlock_area: String,
+    pub scroll_capture: String,
+    pub scroll_back: String,
     pub selection_size: String,
     pub images: String,
     pub pin: String,

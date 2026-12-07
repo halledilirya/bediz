@@ -2,6 +2,8 @@
 //! showing the chosen tool, or the words read, and the colour, acting on its buttons, and copying,
 //! cutting and pasting the text being typed.
 
+use std::time::Duration;
+
 use bediz_core::delivery::Delivery;
 use bediz_core::geometry::{Point, Rect};
 use bediz_core::markup::Swatch;
@@ -18,12 +20,13 @@ use crate::windows::menu_capture;
 use crate::windows::overlay_menu;
 use crate::windows::recording::controls::{Button, Controls, Stage};
 use crate::windows::recording::monitor_metrics;
-use crate::windows::session::Session;
+use crate::windows::session::{Purpose, Session};
 
 pub(super) struct MarkupBar {
     controls: Controls,
     placed: Option<Rect>,
     shown: Option<(Option<Button>, Swatch)>,
+    scrolls: Option<bool>,
 }
 
 impl MarkupBar {
@@ -45,6 +48,10 @@ impl MarkupBar {
 
 impl Runtime {
     pub(super) fn place_markup_bar(&mut self) {
+        let stage = match self.session.as_ref().map(Session::purpose) {
+            Some(Purpose::Picture) => Stage::PictureMarkup,
+            _ => Stage::Markup,
+        };
         let area = self
             .session
             .as_ref()
@@ -66,7 +73,7 @@ impl Runtime {
         if self
             .markup_bar
             .as_ref()
-            .is_some_and(|bar| bar.placed == Some(area))
+            .is_some_and(|bar| bar.placed == Some(area) && bar.controls.stage() == stage)
         {
             self.show_markup_choice();
             return;
@@ -78,15 +85,16 @@ impl Runtime {
         if self
             .markup_bar
             .as_ref()
-            .is_none_or(|bar| !bar.controls.suits(dpi, work))
+            .is_none_or(|bar| !bar.controls.suits(stage, dpi, work))
         {
             self.markup_bar = None;
-            match Controls::create(self.instance, Stage::Markup, area, work, dpi, texts, None) {
+            match Controls::create(self.instance, stage, area, work, dpi, texts, None) {
                 Ok(controls) => {
                     self.markup_bar = Some(MarkupBar {
                         controls,
                         placed: None,
                         shown: None,
+                        scrolls: None,
                     });
                 }
                 Err(error) => {
@@ -138,6 +146,7 @@ impl Runtime {
             Button::Save => self.deliver(Delivery::SAVE),
             Button::Pin => self.pin_selection(),
             Button::ReadText => self.read_text(),
+            Button::Scroll => self.capture_scrolling(Duration::ZERO),
             _ => {}
         }
         self.keep_typing_focus();
@@ -185,6 +194,11 @@ impl Runtime {
         if bar.shown != Some(choice) {
             bar.controls.show_choice(choice.0, choice.1.colour());
             bar.shown = Some(choice);
+        }
+        let scrolls = session.marking().markup().is_empty();
+        if bar.scrolls != Some(scrolls) {
+            bar.controls.enable(Button::Scroll, scrolls);
+            bar.scrolls = Some(scrolls);
         }
     }
 

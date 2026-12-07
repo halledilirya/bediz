@@ -61,6 +61,10 @@ impl Ring {
         self.pending.clear();
     }
 
+    pub fn waiting(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub fn collect(
         &mut self,
         context: &ID3D11DeviceContext,

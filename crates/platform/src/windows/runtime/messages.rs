@@ -1,11 +1,12 @@
-//! The runtime's loop: waits on messages, the Print Screen setting, the timer of a recording or of
-//! the live screen and the overlay's last frame, hands each message to what handles it, the
-//! overlay's input or a pin's, and keeps a panic from ending the thread.
+//! The runtime's loop: waits on messages, the Print Screen setting, the timer of a recording, a
+//! scrolling capture or the live screen and the overlay's last frame, hands each message to what
+//! handles it, the overlay's input or a pin's, and keeps a panic from ending the thread.
 
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
 use bediz_core::recording::RecordingStop;
+use bediz_core::scroll::ScrollStop;
 use windows::Win32::Foundation::{HANDLE, HWND, WAIT_FAILED, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -30,6 +31,7 @@ use crate::windows::desktop_switch;
 use crate::windows::hotkey;
 use crate::windows::overlay::SHOWN_WITHIN_MS;
 use crate::windows::recording::{Recording, Timer};
+use crate::windows::scrolling::Scrolling;
 use crate::windows::session::{Purpose, Session};
 use crate::windows::window_class;
 
@@ -87,12 +89,15 @@ impl Runtime {
         self.recording
             .as_ref()
             .and_then(Recording::timer)
+            .or_else(|| self.scrolling.as_ref().map(Scrolling::timer))
             .or_else(|| self.live.as_ref().map(Timer::handle))
     }
 
     fn on_timer(&mut self) {
         if self.recording.is_some() {
             self.on_recording_tick();
+        } else if self.scrolling.is_some() {
+            self.on_scrolling_tick();
         } else {
             self.on_live_tick();
         }
@@ -110,6 +115,7 @@ impl Runtime {
             ]);
             self.live = None;
             self.stop_recording(None);
+            self.end_scrolling(Some(self.enter), None);
         } else {
             let _ = unsafe { WaitMessage() };
         }
@@ -122,6 +128,7 @@ impl Runtime {
         )));
         window_class::guarded((), || self.hide());
         window_class::guarded((), || self.stop_recording(None));
+        window_class::guarded((), || self.end_scrolling(None, None));
     }
 
     fn drain(&mut self) -> bool {
@@ -280,6 +287,7 @@ impl Runtime {
         self.follow_input_method();
         if desktop_switch::take_switched() {
             self.stop_recording(Some(RecordingStop::Display));
+            self.end_scrolling(Some(self.enter), Some(ScrollStop::Display));
             self.hide();
             self.cancel_delay();
             if let Some(scene) = self.scene.as_mut() {

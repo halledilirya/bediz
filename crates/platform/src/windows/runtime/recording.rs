@@ -51,6 +51,10 @@ impl Finishing {
 
 impl Runtime {
     pub(super) fn on_controls(&mut self, request: controls::Request) {
+        if self.scrolling.is_some() {
+            self.on_scrolling_bar(request);
+            return;
+        }
         if self.locked() {
             self.remember_users_window();
         }

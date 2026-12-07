@@ -5,8 +5,8 @@ pub mod border;
 pub mod controls;
 mod pipeline;
 mod pointer;
-mod ring;
-mod scaler;
+pub(super) mod ring;
+pub(super) mod scaler;
 mod start;
 mod timer;
 

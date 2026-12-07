@@ -19,7 +19,11 @@ use crate::windows::session::{Picture, Session};
 
 impl Runtime {
     pub(super) fn mark_up(&mut self, from: ImageSource) {
-        if self.opening_picture.is_some() || self.recording.is_some() || self.closing() {
+        if self.opening_picture.is_some()
+            || self.recording.is_some()
+            || self.scrolling.is_some()
+            || self.closing()
+        {
             return;
         }
         self.cancel_delay();

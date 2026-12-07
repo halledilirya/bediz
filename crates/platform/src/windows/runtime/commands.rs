@@ -28,6 +28,10 @@ impl Runtime {
                 {
                     self.stop_recording(None);
                 }
+                Command::Capture | Command::CaptureAfterMenu if self.scrolling.is_some() => {
+                    self.end_scrolling(Some(self.enter), None);
+                }
+                Command::RecordGif | Command::MarkUp(_) if self.scrolling.is_some() => {}
                 Command::Capture => self.open(Duration::ZERO, Purpose::Screenshot),
                 Command::CaptureAfterMenu => self.open_after_menu(),
                 Command::CaptureIn(delay) => self.capture_in(delay),

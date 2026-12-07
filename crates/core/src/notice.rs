@@ -7,6 +7,7 @@ use thiserror::Error;
 use crate::delivery::{CopyError, DeliveryError, SaveError};
 use crate::picture::OpenError;
 use crate::recording::{RecordingStop, clock_text};
+use crate::scroll::ScrollStop;
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum Notice {
@@ -34,6 +35,8 @@ pub enum Notice {
     GifNotDeleted(String),
     #[error("recording stopped: {0}")]
     RecordingStopped(RecordingStop),
+    #[error("scrolling capture stopped: {0}")]
+    ScrollingStopped(ScrollStop),
     #[error("image not opened: {0}")]
     ImageNotOpened(OpenError),
     #[error("copied text")]
@@ -77,6 +80,7 @@ impl Notice {
             Self::GifCopiedAndSaved => "label-gif-copied-and-saved",
             Self::GifNotDeleted(_) => "label-gif-not-deleted",
             Self::RecordingStopped(stop) => stop.locale_id(),
+            Self::ScrollingStopped(stop) => stop.locale_id(),
             Self::ImageNotOpened(error) => error.locale_id(),
             Self::TextCopied => "overlay-text-copied",
             Self::CodeCopied(_) => "overlay-qr-copied",
@@ -118,6 +122,7 @@ impl Notice {
         matches!(
             self,
             Self::RecordingStopped(_)
+                | Self::ScrollingStopped(_)
                 | Self::TextCopied
                 | Self::CodeCopied(_)
                 | Self::CodesCopied(_)
@@ -274,6 +279,15 @@ mod tests {
             Notice::RecordingStopped(RecordingStop::Display).argument(),
             None
         );
+    }
+
+    #[test]
+    fn a_stopped_scrolling_capture_is_always_said_and_is_no_failure() {
+        let stopped = Notice::ScrollingStopped(ScrollStop::Longest);
+        assert_eq!(stopped.locale_id(), "scrolling-stopped-longest");
+        assert!(worth_a_label(std::slice::from_ref(&stopped), false));
+        assert!(!stopped.is_failure());
+        assert_eq!(stopped.argument(), None);
     }
 
     #[test]

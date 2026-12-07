@@ -1,6 +1,6 @@
 //! The Windows platform: screen capture, the overlays, pins, hotkeys, the clipboard, opening
-//! images, saving, recording, the dialogs and shell calls the app makes, and the thread that owns
-//! them.
+//! images, saving, recording, scrolling captures, the dialogs and shell calls the app makes, and
+//! the thread that owns them.
 
 mod automation;
 mod capture;
@@ -38,6 +38,7 @@ mod runtime;
 mod save;
 mod save_dialog;
 mod scene;
+mod scrolling;
 mod session;
 mod shader;
 mod shell;

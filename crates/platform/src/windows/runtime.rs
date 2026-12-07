@@ -1,5 +1,5 @@
-//! The thread that owns the overlay, pins, hotkeys, recordings, copies and saves: it handles their
-//! messages, acts on the app's commands and reports what happens back to the app.
+//! The thread that owns the overlay, pins, hotkeys, recordings, scrolling captures, copies and
+//! saves: it handles their messages, acts on the app's commands and reports what happens back.
 
 mod announce;
 mod clicked_window;
@@ -21,6 +21,7 @@ mod ready;
 mod recording;
 mod save_as;
 mod screenshot;
+mod scrolling;
 mod shortcuts;
 mod typing;
 
@@ -57,6 +58,7 @@ use super::picture::Pictures;
 use super::recording::{Recording, Timer};
 use super::save_dialog::Answers;
 use super::scene::Scene;
+use super::scrolling::Scrolling;
 use super::session::Session;
 use super::virtual_desktop::VirtualDesktops;
 use super::window_class::{self, MESSAGE_CLASS, OwnedWindow};
@@ -149,6 +151,7 @@ struct Runtime {
     last_region: Option<Rect>,
     recording: Option<Recording>,
     recording_options: RecordingOptions,
+    scrolling: Option<Scrolling>,
     finishing: Vec<Finishing>,
     gifs: u64,
     gif_copy: Option<(u64, u64)>,
@@ -258,6 +261,7 @@ impl Runtime {
             last_region: None,
             recording: None,
             recording_options: RecordingOptions::default(),
+            scrolling: None,
             finishing: Vec::new(),
             gifs: 0,
             gif_copy: None,
@@ -311,6 +315,7 @@ impl Runtime {
     }
 
     fn stop(&mut self) {
+        self.end_scrolling(None, None);
         self.pins.close_every_window();
         self.hide();
         self.hotkey.unregister();

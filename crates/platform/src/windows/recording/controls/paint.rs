@@ -8,13 +8,14 @@ use bediz_core::geometry::Rect;
 use bediz_core::markup::Colour;
 use windows::Win32::Foundation::{COLORREF, HWND, LRESULT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW,
-    COLOR_WINDOWTEXT, CreateSolidBrush, DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT, DT_RTLREADING,
-    DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, Ellipse, FillRect, GetStockObject,
-    GetSysColor, GetSysColorBrush, GetTextExtentPoint32W, HBRUSH, HDC, HFONT, NULL_PEN, RoundRect,
-    SYS_COLOR_INDEX, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+    COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT,
+    COLOR_WINDOW, COLOR_WINDOWTEXT, CreateSolidBrush, DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT,
+    DT_RTLREADING, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, Ellipse, FillRect,
+    GetStockObject, GetSysColor, GetSysColorBrush, GetTextExtentPoint32W, HBRUSH, HDC, HFONT,
+    NULL_PEN, RoundRect, SYS_COLOR_INDEX, SelectObject, SetBkColor, SetBkMode, SetTextColor,
+    TRANSPARENT,
 };
-use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_SELECTED};
+use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_SELECTED};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     GCLP_HBRBACKGROUND, GWL_EXSTYLE, GetClassLongPtrW, GetClientRect, GetWindowLongW,
@@ -46,6 +47,7 @@ struct Palette {
     pressed: u32,
     ink: u32,
     pressed_ink: u32,
+    unavailable_ink: u32,
     mark: u32,
     grip: u32,
 }
@@ -57,6 +59,7 @@ const DARK: Palette = Palette {
     pressed: 0x0050_5050,
     ink: 0x00FF_FFFF,
     pressed_ink: 0x00FF_FFFF,
+    unavailable_ink: 0x0080_8080,
     mark: 0x0023_11E8,
     grip: 0x0090_9090,
 };
@@ -100,7 +103,9 @@ pub fn draw_button(item: &DRAWITEMSTRUCT) {
         .with(Cell::get)
         .is_some_and(|id| u32::from(id) == item.CtlID);
     let pressed = chosen || item.itemState.0 & ODS_SELECTED.0 != 0;
-    let (face, ink) = if pressed {
+    let (face, ink) = if item.itemState.0 & ODS_DISABLED.0 != 0 {
+        (palette.face, palette.unavailable_ink)
+    } else if pressed {
         (palette.pressed, palette.pressed_ink)
     } else {
         (palette.face, palette.ink)
@@ -258,6 +263,7 @@ fn palette() -> Palette {
         pressed: system(COLOR_HIGHLIGHT),
         ink: system(COLOR_BTNTEXT),
         pressed_ink: system(COLOR_HIGHLIGHTTEXT),
+        unavailable_ink: system(COLOR_GRAYTEXT),
         mark: system(COLOR_BTNTEXT),
         grip: system(COLOR_WINDOWTEXT),
     }
