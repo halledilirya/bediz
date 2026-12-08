@@ -369,6 +369,8 @@ mod tests {
     use std::sync::mpsc::{self, Receiver, Sender};
     use std::time::Duration;
 
+    use bediz_core::settings::Confirmations;
+
     use super::*;
 
     const WAIT: Duration = Duration::from_secs(5);
@@ -412,7 +414,7 @@ mod tests {
 
     fn labelling() -> Settings {
         Settings {
-            success_labels: true,
+            confirmations: Confirmations::Label,
             ..detecting()
         }
     }
@@ -561,7 +563,7 @@ mod tests {
         harness.store.change(|_| detecting(), |_, _| {});
         harness.store.change(
             |current| Settings {
-                success_labels: true,
+                confirmations: Confirmations::Label,
                 ..current.clone()
             },
             |_, _| {},

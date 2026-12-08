@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 
 use bediz_core::geometry::Rect;
 use bediz_core::measurement::BUDGET;
-use bediz_core::notice::{self, Notice};
+use bediz_core::notice::{self, Notice, Shown};
 use bediz_core::settings::Settings;
 use bediz_platform::{
     Command, Event, HotkeyState, Label, Platform, QuitChoice, QuitDialog, Shortcut,
@@ -184,8 +184,8 @@ impl Dispatcher {
             } => {
                 let settings = current(&self.app);
                 let notices = notice::beside_gif_window(notices.clone(), settings.gif_window);
-                if notice::worth_a_label(&notices, settings.success_labels) {
-                    self.show_label(&notices, *near, *at_once);
+                if let Some(shown) = notice::shown_as(&notices, settings.confirmations) {
+                    self.show_label(&notices, *near, *at_once, shown);
                 }
             }
             Event::SecondStart => self.open_settings(None),
@@ -298,7 +298,7 @@ impl Dispatcher {
         gif_window::language_changed(&self.app, &self.texts.get("gif-title"));
     }
 
-    fn show_label(&self, notices: &[Notice], near: Rect, at_once: bool) {
+    fn show_label(&self, notices: &[Notice], near: Rect, at_once: bool, shown: Shown) {
         let Some(platform) = self.app.try_state::<Platform>() else {
             return;
         };
@@ -309,6 +309,7 @@ impl Dispatcher {
                 .collect(),
             near,
             warning: notices.iter().any(Notice::is_failure),
+            notification: shown == Shown::Notification,
             at_once,
             language: self.texts.language().to_owned(),
             right_to_left: self.texts.right_to_left(),

@@ -282,6 +282,7 @@ pub struct Label {
     pub lines: Vec<String>,
     pub near: Rect,
     pub warning: bool,
+    pub notification: bool,
     pub at_once: bool,
     pub language: String,
     pub right_to_left: bool,

@@ -10,6 +10,7 @@ All notable changes to Bediz are listed here. The format follows [Keep a Changel
 - With window highlighting on, a window selected with a click is copied, saved and pinned with its rounded corners on a transparent background, without the wallpaper or windows that showed behind them, whenever Bediz can capture that window on its own. **Transparent background** turns that off, in the settings and in the right-click menu while a clicked window is selected.
 - A window copied or saved on a transparent background can get a soft shadow around it, in a margin that makes the image larger: **Shadow around a clicked window** in the settings, off by default, or **Window shadow** in the right-click menu while such a window is selected. Pins show the window without it.
 - **Scrolling capture**, in the bar beside a selection and in the right-click menu, joins a page longer than the screen into one image while you scroll it by hand. A header or footer that stays in place is kept from repeating when Bediz can tell it from the page. The bar shows the image's size, or asks you to scroll back a little when Bediz loses its place. Copy or Save on the bar ends it, as do the screenshot shortcut and quitting Bediz, which copy or save it as Enter does. A selection across monitors is cut to the monitor that holds most of it, and the option is unavailable once the selection is marked up.
+- “Copied” and “Saved” can show as a Windows notification instead of where the selection was.
 
 ### Changed
 

@@ -23,7 +23,7 @@ export interface Settings {
   detectWindows: boolean;
   windowTransparency: boolean;
   windowShadow: boolean;
-  successLabels: boolean;
+  confirmations: string;
   enter: string;
   saveFolder: string | null;
   fileName: string;
@@ -50,7 +50,6 @@ const SWITCHES = [
   "detectWindows",
   "windowTransparency",
   "windowShadow",
-  "successLabels",
   "pinsInCaptures",
   "keepOutOfHistory",
   "textJoinLines",
@@ -135,6 +134,25 @@ export async function showSettings(
     if (asked === turnedOff.asked) {
       turnedOff.byUser = byUser;
       showStartOff();
+    }
+  };
+  const notifications = { off: false, asked: 0 };
+  const showNotificationsOff = (): void => {
+    const note = document.getElementById("notifications-off-note");
+    if (note) {
+      note.hidden = !(
+        notifications.off && value("confirmations") === "notification"
+      );
+    }
+  };
+  const readNotificationsOff = async (): Promise<void> => {
+    const asked = ++notifications.asked;
+    const off = await invoke<boolean>("notifications_turned_off").catch(
+      () => false,
+    );
+    if (asked === notifications.asked) {
+      notifications.off = off;
+      showNotificationsOff();
     }
   };
   const showIndentation = (): void => {
@@ -230,7 +248,7 @@ export async function showSettings(
       detectWindows: checked("detectWindows"),
       windowTransparency: checked("windowTransparency"),
       windowShadow: checked("windowShadow"),
-      successLabels: checked("successLabels"),
+      confirmations: value("confirmations"),
       enter: value("enter"),
       pinsInCaptures: checked("pinsInCaptures"),
       saveFolder: value("saveFolder") || null,
@@ -269,6 +287,8 @@ export async function showSettings(
       setValue("language", settings.language ?? "");
       setValue("theme", settings.theme);
       setValue("accent", settings.accent);
+      setValue("confirmations", settings.confirmations);
+      showNotificationsOff();
       setValue("enter", settings.enter);
       recording.show(settings);
       applyLook(settings.theme, settings.accent);
@@ -310,8 +330,10 @@ export async function showSettings(
     showStartProblem(problem);
   }
   void readStartOff();
+  void readNotificationsOff();
   window.addEventListener("focus", () => {
     void readStartOff();
+    void readNotificationsOff();
     void readReadingLanguages();
   });
   form.addEventListener("change", (event) => {
@@ -331,6 +353,9 @@ export async function showSettings(
       }
       if (target.name === "textJoinLines") {
         showIndentation();
+      }
+      if (target.name === "confirmations") {
+        showNotificationsOff();
       }
       if (
         target.name === "detectWindows" ||

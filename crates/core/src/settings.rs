@@ -29,7 +29,7 @@ pub struct Settings {
     pub detect_windows: bool,
     pub window_transparency: bool,
     pub window_shadow: bool,
-    pub success_labels: bool,
+    pub confirmations: Confirmations,
     pub enter: Enter,
     pub save_folder: Option<PathBuf>,
     pub file_name: Pattern,
@@ -72,12 +72,23 @@ pub enum Accent {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum Confirmations {
+    #[default]
+    Off,
+    Label,
+    Notification,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Enter {
     #[default]
     CopyAndSave,
     Copy,
     Save,
 }
+
+const SWITCHED_CONFIRMATIONS: &str = "successLabels";
 
 #[derive(Debug, Error)]
 #[error("the settings are not valid: {0}")]
@@ -103,7 +114,7 @@ impl Default for Settings {
             detect_windows: false,
             window_transparency: true,
             window_shadow: false,
-            success_labels: false,
+            confirmations: Confirmations::Off,
             enter: Enter::CopyAndSave,
             save_folder: None,
             file_name: Pattern::default(),
@@ -133,6 +144,13 @@ impl Settings {
         let Value::Object(mut fields) = serde_json::from_str(json).map_err(invalid)? else {
             return Err(InvalidSettings("the file holds no object".to_owned()));
         };
+        // Earlier versions kept confirmations as a switch, on meaning the label.
+        if let Some(Value::Bool(on)) = fields.remove(SWITCHED_CONFIRMATIONS) {
+            let chosen = if on { "label" } else { "off" };
+            fields
+                .entry("confirmations")
+                .or_insert_with(|| Value::from(chosen));
+        }
         let mut rejected = Vec::new();
         fields.retain(|name, value| {
             let alone = Map::from_iter([(name.clone(), value.clone())]);
@@ -222,10 +240,10 @@ impl Settings {
                 &shown.window_shadow,
                 &wanted.window_shadow,
             ),
-            success_labels: pick(
-                &self.success_labels,
-                &shown.success_labels,
-                &wanted.success_labels,
+            confirmations: pick(
+                &self.confirmations,
+                &shown.confirmations,
+                &wanted.confirmations,
             ),
             enter: pick(&self.enter, &shown.enter, &wanted.enter),
             save_folder: pick(&self.save_folder, &shown.save_folder, &wanted.save_folder),
@@ -334,7 +352,7 @@ mod tests {
         assert!(!settings.detect_windows);
         assert!(settings.window_transparency);
         assert!(!settings.window_shadow);
-        assert!(!settings.success_labels);
+        assert_eq!(settings.confirmations, Confirmations::Off);
         assert_eq!(settings.enter.delivery(), Delivery::COPY_AND_SAVE);
         assert_eq!(settings.save_folder, None);
         assert_eq!(settings.file_name, Pattern::default());
@@ -350,14 +368,34 @@ mod tests {
 
     #[test]
     fn missing_fields_keep_their_defaults() {
-        let settings = parse(r#"{ "successLabels": true }"#);
+        let settings = parse(r#"{ "confirmations": "notification" }"#);
         assert_eq!(
             settings,
             Settings {
-                success_labels: true,
+                confirmations: Confirmations::Notification,
                 ..Settings::default()
             }
         );
+    }
+
+    #[test]
+    fn confirmations_switched_on_in_an_earlier_version_stay_a_label() {
+        assert_eq!(
+            parse(r#"{ "successLabels": true }"#).confirmations,
+            Confirmations::Label
+        );
+        assert_eq!(
+            parse(r#"{ "successLabels": false }"#).confirmations,
+            Confirmations::Off
+        );
+        let both = r#"{ "successLabels": true, "confirmations": "notification" }"#;
+        assert_eq!(parse(both).confirmations, Confirmations::Notification);
+        let unreadable = Settings::parse(r#"{ "successLabels": "yes" }"#).unwrap();
+        assert_eq!(unreadable.rejected, Vec::<String>::new());
+        assert_eq!(unreadable.settings, Settings::default());
+        let written = parse(r#"{ "successLabels": true }"#).to_json().unwrap();
+        assert!(written.contains(r#""confirmations": "label""#), "{written}");
+        assert!(!written.contains("successLabels"), "{written}");
     }
 
     #[test]
@@ -382,15 +420,15 @@ mod tests {
             ("gifLongestSide", "1000"),
             ("gifTimeLimit", "3600"),
             ("gifCountdown", "3"),
+            ("confirmations", r#""toast""#),
         ] {
-            let json =
-                format!(r#"{{ "successLabels": true, "{field}": {value}, "language": "tr" }}"#);
+            let json = format!(r#"{{ "gifWindow": false, "{field}": {value}, "language": "tr" }}"#);
             let parsed = Settings::parse(&json).unwrap();
             assert_eq!(parsed.rejected, [field], "{json}");
             assert_eq!(
                 parsed.settings,
                 Settings {
-                    success_labels: true,
+                    gif_window: false,
                     language: Some("tr".to_owned()),
                     ..Settings::default()
                 },
@@ -440,7 +478,7 @@ mod tests {
             detect_windows: true,
             window_transparency: false,
             window_shadow: true,
-            success_labels: false,
+            confirmations: Confirmations::Notification,
             enter: Enter::Copy,
             save_folder: Some(PathBuf::from(r"D:\Captures")),
             file_name: Pattern::parse("Shot {width}x{height}").unwrap(),
@@ -478,6 +516,10 @@ mod tests {
         assert!(json.contains(r#""pinsInCaptures": true"#), "{json}");
         assert!(json.contains(r#""windowTransparency": false"#), "{json}");
         assert!(json.contains(r#""windowShadow": true"#), "{json}");
+        assert!(
+            json.contains(r#""confirmations": "notification""#),
+            "{json}"
+        );
         assert_eq!(parse(&json), settings);
     }
 
@@ -514,12 +556,12 @@ mod tests {
             ..shown.clone()
         };
         let wanted = Settings {
-            success_labels: true,
+            confirmations: Confirmations::Label,
             ..shown.clone()
         };
         let kept = current.with_changes(&shown, &wanted);
         assert!(!kept.start_with_windows);
-        assert!(kept.success_labels);
+        assert_eq!(kept.confirmations, Confirmations::Label);
     }
 
     #[test]
@@ -546,7 +588,7 @@ mod tests {
             detect_windows: true,
             window_transparency: false,
             window_shadow: true,
-            success_labels: true,
+            confirmations: Confirmations::Notification,
             enter: Enter::Save,
             save_folder: Some(PathBuf::from(r"E:\Shots")),
             file_name: Pattern::parse("Shot {date}").unwrap(),

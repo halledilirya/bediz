@@ -23,7 +23,7 @@ use super::{
     CLIPBOARD_TIMER, DELAY_TIMER, DISPLAY_TIMER, LABEL_TIMER, MENU_FADE_TIMER, Runtime,
     WINDOW_FRAME_TIMER, WM_COMMANDS, WM_EFFECT_MADE, WM_FINISH_SAVES, WM_HOLD, WM_OUTCOMES,
     WM_PICTURE, WM_PIN_KEPT, WM_RECORDING, WM_SAVE_AS, WM_SECOND_START, WM_STOP, WM_TEXT,
-    WM_WINDOW_FRAME,
+    WM_TOASTS, WM_WINDOW_FRAME,
 };
 use crate::event::{Event, Failure};
 use crate::windows::clock;
@@ -207,6 +207,7 @@ impl Runtime {
             WM_TEXT if own => self.on_text(),
             WM_PIN_KEPT if own => self.on_pin_kept(),
             WM_WINDOW_FRAME if own => self.on_window_frame(),
+            WM_TOASTS if own => self.on_toasts_not_shown(),
             // The wheel reaches the window under the pointer, over a pin's button not the pin.
             WM_MBUTTONUP | WM_MOUSEWHEEL if self.pins.id_of_button(message.hwnd).is_some() => {
                 self.on_pin_input(message);

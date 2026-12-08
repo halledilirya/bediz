@@ -1,6 +1,6 @@
 //! Acts on the commands the app sends and shows the labels: held back while a selection is open
-//! unless they are about it, then beside it; errors kept up as long as Windows keeps its
-//! notifications, and also given as a Windows notification while a screen reader runs.
+//! unless they are about it, errors kept up as long as Windows keeps its notifications; a success
+//! goes as a Windows notification when chosen, and every label too while a screen reader runs.
 
 use std::sync::PoisonError;
 use std::time::Duration;
@@ -118,11 +118,23 @@ impl Runtime {
 
     // A label from a save that ended in the background must not cover the screen being selected.
     pub(super) fn show_label(&mut self, label: Label) {
+        self.toasts.count_label();
         if self.session.is_some() && !label.at_once {
             let waiting = self.label_after_overlay.take();
             self.label_after_overlay = Some(deferred(waiting, label));
             return;
         }
+        let label = if label.notification {
+            match self.toasts.send(label, true) {
+                Ok(()) => return,
+                Err((label, error)) => {
+                    self.note_not_notified(&error.to_string());
+                    label
+                }
+            }
+        } else {
+            label
+        };
         let Some(window) = &self.label else {
             return;
         };
@@ -148,11 +160,9 @@ impl Runtime {
             )]);
         }
         if toast::screen_reader_running()
-            && let Err(error) = toast::show(&label.lines)
+            && let Err((_, error)) = self.toasts.send(label.clone(), false)
         {
-            self.emit_notes(vec![format!(
-                "the confirmation could not be shown as a Windows notification: {error}"
-            )]);
+            self.note_not_notified(&error.to_string());
         }
         let shown_for = if label.warning {
             warning_milliseconds()
@@ -160,6 +170,24 @@ impl Runtime {
             LABEL_MILLISECONDS
         };
         let _ = unsafe { SetTimer(Some(self.window.0), LABEL_TIMER, shown_for, None) };
+    }
+
+    pub(super) fn on_toasts_not_shown(&mut self) {
+        for not_shown in self.toasts.take_not_shown() {
+            self.note_not_notified(&not_shown.problem);
+            if let Some(label) = not_shown.label {
+                self.show_label(Label {
+                    notification: false,
+                    ..label
+                });
+            }
+        }
+    }
+
+    fn note_not_notified(&self, problem: &str) {
+        self.emit_notes(vec![format!(
+            "the confirmation could not be shown as a Windows notification: {problem}"
+        )]);
     }
 
     pub(super) fn hide_label(&mut self) {
@@ -257,6 +285,7 @@ mod tests {
                 bottom: 10,
             },
             warning,
+            notification: !warning,
             at_once: false,
             language: "en".to_owned(),
             right_to_left: false,
@@ -296,6 +325,7 @@ mod tests {
         );
         assert_eq!(joined.near.left, 90);
         assert!(joined.warning);
+        assert!(!joined.notification);
     }
 
     #[test]

@@ -68,4 +68,5 @@ pub use save::{
 pub use shell::{move_to_recycle_bin, show_in_folder};
 pub use single_instance::{FirstInstance, first_instance};
 pub use startup::start_turned_off_by_user;
+pub use toast::notifications_turned_off;
 pub use webview::make_webview_an_app;

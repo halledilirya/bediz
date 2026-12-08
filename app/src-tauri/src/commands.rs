@@ -134,6 +134,12 @@ pub async fn start_turned_off_by_user(app: AppHandle) -> Result<bool, Failure> {
     .await
 }
 
+// It is read on every focus and only decides a note; a toast that fails is logged when it is sent.
+#[tauri::command]
+pub async fn notifications_turned_off() -> Result<bool, Failure> {
+    in_background(|| Ok(bediz_platform::notifications_turned_off().unwrap_or(false))).await
+}
+
 #[tauri::command]
 pub async fn text_languages(app: AppHandle) -> Result<Vec<String>, Failure> {
     in_background(move || bediz_platform::text_languages().map_err(|error| unexpected(&app, error)))

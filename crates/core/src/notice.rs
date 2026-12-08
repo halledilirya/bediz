@@ -1,6 +1,6 @@
 //! What the user is told after a capture, copy, save, recording, pin, an image opened to mark up
-//! or a reading of text and QR codes, with each notice's locale id and argument and whether it is
-//! worth a label.
+//! or a reading of text and QR codes, with each notice's locale id and argument and whether it
+//! shows as a label, as a Windows notification or not at all.
 
 use thiserror::Error;
 
@@ -8,6 +8,7 @@ use crate::delivery::{CopyError, DeliveryError, SaveError};
 use crate::picture::OpenError;
 use crate::recording::{RecordingStop, clock_text};
 use crate::scroll::ScrollStop;
+use crate::settings::Confirmations;
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum Notice {
@@ -154,12 +155,28 @@ impl Notice {
     }
 }
 
-pub fn worth_a_label(notices: &[Notice], confirmations: bool) -> bool {
-    !notices.is_empty()
-        && (confirmations
-            || notices
-                .iter()
-                .any(|notice| notice.is_failure() || notice.is_announcement()))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Label,
+    Notification,
+}
+
+// Failures and announcements stay labels whatever is chosen: a notification can be silenced.
+pub fn shown_as(notices: &[Notice], confirmations: Confirmations) -> Option<Shown> {
+    if notices.is_empty() {
+        return None;
+    }
+    if notices
+        .iter()
+        .any(|notice| notice.is_failure() || notice.is_announcement())
+    {
+        return Some(Shown::Label);
+    }
+    match confirmations {
+        Confirmations::Off => None,
+        Confirmations::Label => Some(Shown::Label),
+        Confirmations::Notification => Some(Shown::Notification),
+    }
 }
 
 // The GIF's own window already says it was saved; a label beside it would say it twice.
@@ -180,35 +197,52 @@ mod tests {
 
     use super::*;
 
+    const EVERY: [Confirmations; 3] = [
+        Confirmations::Off,
+        Confirmations::Label,
+        Confirmations::Notification,
+    ];
+
+    fn always_a_label(notices: &[Notice]) -> bool {
+        EVERY
+            .iter()
+            .all(|chosen| shown_as(notices, *chosen) == Some(Shown::Label))
+    }
+
+    fn as_chosen(notices: &[Notice]) -> bool {
+        shown_as(notices, Confirmations::Off).is_none()
+            && shown_as(notices, Confirmations::Label) == Some(Shown::Label)
+            && shown_as(notices, Confirmations::Notification) == Some(Shown::Notification)
+    }
+
     #[test]
-    fn failures_are_shown_even_without_confirmations() {
+    fn failures_are_a_label_whatever_is_chosen_and_successes_show_as_chosen() {
         let partly = [Notice::Copied, Notice::SaveFailed(SaveError::DiskFull)];
-        assert!(worth_a_label(&partly, false));
-        assert!(!worth_a_label(&[Notice::CopiedAndSaved], false));
-        assert!(worth_a_label(&[Notice::CopiedAndSaved], true));
-        assert!(!worth_a_label(&[], true));
+        assert!(always_a_label(&partly));
+        assert!(as_chosen(&[Notice::CopiedAndSaved]));
+        assert!(as_chosen(&[Notice::Copied]));
+        assert!(as_chosen(&[Notice::Saved]));
+        assert!(EVERY.iter().all(|chosen| shown_as(&[], *chosen).is_none()));
     }
 
     #[test]
     fn copied_text_is_always_said_and_text_not_read_is_a_failure() {
-        assert!(worth_a_label(&[Notice::TextCopied], false));
-        assert!(worth_a_label(&[Notice::TextCopied], true));
+        assert!(always_a_label(&[Notice::TextCopied]));
         assert!(!Notice::TextCopied.is_failure());
-        assert!(worth_a_label(&[Notice::NoTextFound], false));
-        assert!(worth_a_label(&[Notice::NoTextLanguage], false));
-        assert!(worth_a_label(&[Notice::TextLanguageMissing], false));
+        assert!(always_a_label(&[Notice::NoTextFound]));
+        assert!(always_a_label(&[Notice::NoTextLanguage]));
+        assert!(always_a_label(&[Notice::TextLanguageMissing]));
         assert!(Notice::TextNotRead("reason".to_owned()).is_failure());
-        assert!(worth_a_label(
-            &[Notice::TextNeedsRestart("reason".to_owned())],
-            false
-        ));
+        assert!(always_a_label(&[Notice::TextNeedsRestart(
+            "reason".to_owned()
+        )]));
         assert_eq!(Notice::TextCopied.locale_id(), "overlay-text-copied");
     }
 
     #[test]
     fn what_a_qr_code_says_is_always_shown_and_never_logged() {
         let link = Notice::CodeCopied("https://example.com".to_owned());
-        assert!(worth_a_label(std::slice::from_ref(&link), false));
+        assert!(always_a_label(std::slice::from_ref(&link)));
         assert!(!link.is_failure());
         assert_eq!(
             link.argument(),
@@ -216,7 +250,7 @@ mod tests {
         );
         assert!(!link.to_string().contains("example"));
         let several = Notice::CodesCopied("secret\nlink".to_owned());
-        assert!(worth_a_label(std::slice::from_ref(&several), false));
+        assert!(always_a_label(std::slice::from_ref(&several)));
         assert!(!several.to_string().contains("secret"));
     }
 
@@ -226,10 +260,9 @@ mod tests {
             Notice::RecordingStopped(RecordingStop::Memory),
             Notice::GifSaved,
         ];
-        assert!(worth_a_label(&stopped, false));
+        assert!(always_a_label(&stopped));
         assert!(!stopped.iter().any(Notice::is_failure));
-        assert!(!worth_a_label(&[Notice::GifSaved], false));
-        assert!(worth_a_label(&[Notice::GifSaved], true));
+        assert!(as_chosen(&[Notice::GifSaved]));
     }
 
     #[test]
@@ -248,7 +281,7 @@ mod tests {
         );
         assert_eq!(beside_gif_window(saved.clone(), false), saved);
         assert!(beside_gif_window(vec![Notice::GifCopiedAndSaved], true).is_empty());
-        assert!(!worth_a_label(&[Notice::GifCopiedAndSaved], false));
+        assert!(as_chosen(&[Notice::GifCopiedAndSaved]));
         assert_eq!(
             Notice::GifCopiedAndSaved.locale_id(),
             "label-gif-copied-and-saved"
@@ -257,15 +290,14 @@ mod tests {
 
     #[test]
     fn a_pin_is_confirmed_like_a_copy_and_one_not_made_is_always_said() {
-        assert!(!worth_a_label(&[Notice::Pinned], false));
-        assert!(worth_a_label(&[Notice::Pinned], true));
-        assert!(worth_a_label(&[Notice::PinNoRoom], false));
+        assert!(as_chosen(&[Notice::Pinned]));
+        assert!(always_a_label(&[Notice::PinNoRoom]));
         let failed = Notice::PinFailed("the device was removed".to_owned());
-        assert!(worth_a_label(std::slice::from_ref(&failed), false));
+        assert!(always_a_label(std::slice::from_ref(&failed)));
         assert_eq!(failed.argument(), None);
         assert!(failed.to_string().contains("device was removed"));
         let hidden = Notice::PinNotShown("out of memory".to_owned());
-        assert!(worth_a_label(std::slice::from_ref(&hidden), false));
+        assert!(always_a_label(std::slice::from_ref(&hidden)));
         assert_eq!(hidden.argument(), None);
         assert!(hidden.to_string().contains("out of memory"));
     }
@@ -285,7 +317,7 @@ mod tests {
     fn a_stopped_scrolling_capture_is_always_said_and_is_no_failure() {
         let stopped = Notice::ScrollingStopped(ScrollStop::Longest);
         assert_eq!(stopped.locale_id(), "scrolling-stopped-longest");
-        assert!(worth_a_label(std::slice::from_ref(&stopped), false));
+        assert!(always_a_label(std::slice::from_ref(&stopped)));
         assert!(!stopped.is_failure());
         assert_eq!(stopped.argument(), None);
     }
@@ -293,6 +325,7 @@ mod tests {
     #[test]
     fn the_colour_is_never_in_the_log_text() {
         let notice = Notice::ColourCopied("#FFA010".to_owned());
+        assert!(as_chosen(std::slice::from_ref(&notice)));
         assert!(!notice.to_string().contains("FFA010"));
         assert_eq!(notice.argument(), Some(("colour", "#FFA010".to_owned())));
     }

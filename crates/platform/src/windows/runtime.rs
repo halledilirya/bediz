@@ -60,6 +60,7 @@ use super::save_dialog::Answers;
 use super::scene::Scene;
 use super::scrolling::Scrolling;
 use super::session::Session;
+use super::toast::Toasts;
 use super::virtual_desktop::VirtualDesktops;
 use super::window_class::{self, MESSAGE_CLASS, OwnedWindow};
 use super::window_list::WindowList;
@@ -92,6 +93,7 @@ pub const WM_PICTURE: u32 = WM_APP + 10;
 pub const WM_TEXT: u32 = WM_APP + 11;
 pub const WM_PIN_KEPT: u32 = WM_APP + 12;
 pub const WM_WINDOW_FRAME: u32 = WM_APP + 13;
+pub const WM_TOASTS: u32 = WM_APP + 14;
 
 const MENU_FADE_TIMER: usize = 1;
 const DISPLAY_TIMER: usize = 2;
@@ -125,6 +127,7 @@ struct Runtime {
     reports: Vec<Tracked>,
     label: Option<LabelWindow>,
     label_after_overlay: Option<Label>,
+    toasts: Toasts,
     menu_texts: Option<MenuTexts>,
     save_as: Option<PendingSaveAs>,
     save_as_answers: Answers,
@@ -235,6 +238,7 @@ impl Runtime {
             reports: Vec::new(),
             label: None,
             label_after_overlay: None,
+            toasts: Toasts::new(window),
             menu_texts: None,
             save_as: None,
             save_as_answers: Answers::default(),
