@@ -55,6 +55,11 @@ impl Runtime {
     pub(super) fn on_colours_change(&mut self) {
         self.colours = contrast_colours();
         self.repaint_pins();
+        if let Some(scrolling) = self.scrolling.as_mut() {
+            let mut notes = Vec::new();
+            scrolling.repaint(&mut notes);
+            self.emit_notes(notes);
+        }
         let Some(scene) = &self.scene else {
             return;
         };

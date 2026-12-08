@@ -285,6 +285,9 @@ impl Runtime {
             }
         }
         self.on_pin_events();
+        if let Some((window, pointer)) = window_class::take_preview_pointer() {
+            self.on_preview_pointer(window, pointer);
+        }
         self.follow_input_method();
         if desktop_switch::take_switched() {
             self.stop_recording(Some(RecordingStop::Display));

@@ -1,6 +1,7 @@
-//! A scrolling capture of an area of one monitor: the frame and bar around it while the user
-//! scrolls, and each new image of the screen cut out at full size, read back and joined.
+//! A scrolling capture of an area of one monitor: the frame, bar and preview around it while the
+//! user scrolls, and each new image of the screen cut out at full size, read back and joined.
 
+pub mod preview;
 mod tally;
 
 use std::time::{Duration, Instant};
@@ -21,6 +22,7 @@ use super::recording::scaler::Scaler;
 use super::recording::{Timer, monitor_metrics};
 use super::scene::Scene;
 use crate::event::MenuTexts;
+use preview::{Pointer, Preview};
 use tally::Tally;
 
 // Up to 60 frames a second, so the page moves little from one to the next and stays followed.
@@ -31,6 +33,8 @@ const QUIET_TICKS: u32 = 3;
 const MISS_SHOWN_AFTER: Duration = Duration::from_millis(100);
 // Hiding the overlay makes a new image at once, so none taken or read back by then is a fault.
 const FIRST_FRAME_WITHIN: Duration = Duration::from_secs(1);
+// Drawn on the thread that joins the frames, so not at every frame they come at.
+const PREVIEW_EVERY: Duration = Duration::from_millis(100);
 
 pub struct Request<'a> {
     pub instance: HINSTANCE,
@@ -58,6 +62,9 @@ pub struct Scrolling {
     timer: Timer,
     border: Border,
     controls: Controls,
+    preview: Option<Preview>,
+    grown: bool,
+    previewed: Option<Instant>,
     texts: MenuTexts,
     shown: String,
     started: Instant,
@@ -74,7 +81,7 @@ pub struct Scrolling {
 
 impl Scrolling {
     // Read while the overlay still holds it, for a capture ended before its first live frame.
-    pub fn start(scene: &mut Scene, request: &Request) -> Result<Self> {
+    pub fn start(scene: &mut Scene, request: &Request, notes: &mut Vec<String>) -> Result<Self> {
         let area = request.area;
         let frozen = scene.read(area).ok();
         let (scaler, ring) = {
@@ -103,6 +110,20 @@ impl Scrolling {
         )?;
         let shown = request.texts.selection_size_of(area.width(), area.height());
         controls.show_time(&shown)?;
+        let preview = Preview::create(
+            request.instance,
+            (area, work),
+            (controls.window(), controls.bounds()),
+            dpi,
+            &request.texts.scroll_capture,
+            request.texts.right_to_left,
+        )
+        .inspect_err(|error| {
+            notes.push(format!(
+                "the scrolling capture goes on without a preview, which could not be made: {error}"
+            ));
+        })
+        .ok();
         let timer = Timer::start(request.first_capture, INTERVAL)?;
         scene.begin_recording();
         Ok(Self {
@@ -114,6 +135,9 @@ impl Scrolling {
             timer,
             border,
             controls,
+            preview,
+            grown: false,
+            previewed: None,
             texts: request.texts.clone(),
             shown,
             started: Instant::now(),
@@ -187,6 +211,7 @@ impl Scrolling {
                 return Next::Failed(error);
             }
         }
+        self.refresh(notes);
         self.tell();
         Next::Going
     }
@@ -197,7 +222,30 @@ impl Scrolling {
             return Ok(());
         }
         self.border.reveal()?;
-        self.controls.reveal()
+        self.controls.reveal()?;
+        self.preview.as_ref().map_or(Ok(()), Preview::raise)
+    }
+
+    pub fn repaint(&mut self, notes: &mut Vec<String>) {
+        let (Some(preview), Some(stitch)) = (self.preview.as_mut(), self.stitch.as_mut()) else {
+            return;
+        };
+        if self.revealed
+            && let Err(error) = preview.draw(stitch)
+        {
+            self.drop_preview(&error, notes);
+        }
+    }
+
+    pub fn point(&mut self, window: HWND, pointer: Pointer, notes: &mut Vec<String>) {
+        let (Some(preview), Some(stitch)) = (self.preview.as_mut(), self.stitch.as_ref()) else {
+            return;
+        };
+        if preview.owns(window)
+            && let Err(error) = preview.point(pointer, stitch, self.grown)
+        {
+            self.drop_preview(&error, notes);
+        }
     }
 
     pub fn finish(
@@ -249,8 +297,10 @@ impl Scrolling {
             previous,
             border,
             controls,
+            preview,
             ..
         } = self;
+        drop(preview);
         drop(controls);
         drop(border);
         if focused {
@@ -286,6 +336,7 @@ impl Scrolling {
             return match self.stitch {
                 Some(_) => {
                     self.frozen = None;
+                    self.grown = true;
                     Next::Going
                 }
                 None => Next::Stop(ScrollStop::Memory),
@@ -295,7 +346,11 @@ impl Scrolling {
         let step = stitch.push(image, at);
         self.tally.count(step, started.elapsed());
         match step {
-            Step::Grew { .. } | Step::Still | Step::Back { .. } => self.missed = None,
+            Step::Grew { .. } => {
+                self.missed = None;
+                self.grown = true;
+            }
+            Step::Still | Step::Back { .. } => self.missed = None,
             Step::Unsure { .. } | Step::Lost { .. } | Step::NoSeam { .. } => {
                 self.missed.get_or_insert_with(Instant::now);
             }
@@ -304,6 +359,30 @@ impl Scrolling {
             Step::Unfit => return Next::Stop(ScrollStop::Display),
         }
         Next::Going
+    }
+
+    fn refresh(&mut self, notes: &mut Vec<String>) {
+        let due = self
+            .previewed
+            .is_none_or(|drawn| drawn.elapsed() >= PREVIEW_EVERY);
+        if !self.revealed || !self.grown || !due {
+            return;
+        }
+        let (Some(preview), Some(stitch)) = (self.preview.as_mut(), self.stitch.as_mut()) else {
+            return;
+        };
+        self.grown = false;
+        self.previewed = Some(Instant::now());
+        if let Err(error) = preview.draw(stitch) {
+            self.drop_preview(&error, notes);
+        }
+    }
+
+    fn drop_preview(&mut self, error: &Error, notes: &mut Vec<String>) {
+        self.preview = None;
+        notes.push(format!(
+            "the scrolling capture goes on without its preview, which could not be drawn: {error}"
+        ));
     }
 
     // A miss is told even when the screen then stays still and brings no frame to settle it.

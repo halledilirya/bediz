@@ -14,6 +14,7 @@ pub(super) struct Joined {
     rows: u32,
     edge: u32,
     tail: u32,
+    unchanged: u32,
 }
 
 #[derive(Debug)]
@@ -42,11 +43,30 @@ impl Joined {
             rows: bottom,
             edge: bottom,
             tail: 0,
+            unchanged: 0,
         })
     }
 
     pub(super) fn height(&self, frame: u32) -> u32 {
         self.rows.saturating_add(frame.saturating_sub(self.edge))
+    }
+
+    pub(super) fn rows(&self) -> u32 {
+        self.rows
+    }
+
+    pub(super) fn take_rows_unchanged_since(&mut self) -> u32 {
+        std::mem::replace(&mut self.unchanged, self.rows)
+    }
+
+    pub(super) fn row<'a>(&'a self, index: u32, last: &'a Image) -> Option<&'a [u8]> {
+        let row = row_bytes(last.width());
+        let (bgra, index) = match index.checked_sub(self.rows) {
+            None => (self.bgra.as_slice(), index),
+            Some(below) => (last.bgra(), self.edge.checked_add(below)?),
+        };
+        let start = (index as usize).checked_mul(row)?;
+        bgra.get(start..start.checked_add(row)?)
     }
 
     pub(super) fn add(
@@ -104,6 +124,7 @@ impl Joined {
             return Added::NoMemory;
         }
         let before = self.rows;
+        self.unchanged = self.unchanged.min(rows);
         self.bgra.truncate(length);
         self.bgra.extend_from_slice(copied);
         self.rows = rows.saturating_add(taken);

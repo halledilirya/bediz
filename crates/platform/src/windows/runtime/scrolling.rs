@@ -1,5 +1,5 @@
-//! Starts a scrolling capture from the selection, follows it on its timer and ends it with a copy,
-//! a save or nothing, as its bar, the screenshot shortcut or a stop asks.
+//! Starts a scrolling capture from the selection, follows it on its timer and the pointer over its
+//! preview, and ends it with a copy, a save or nothing, as its bar, the shortcut or a stop asks.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,10 +9,12 @@ use bediz_core::notice::Notice;
 use bediz_core::picture::MOST_PIXELS;
 use bediz_core::recording;
 use bediz_core::scroll::ScrollStop;
+use windows::Win32::Foundation::HWND;
 
 use super::Runtime;
 use super::delivery::Origin;
 use crate::windows::recording::controls::{Button, Request as BarRequest};
+use crate::windows::scrolling::preview::Pointer;
 use crate::windows::scrolling::{Next, Request, Scrolling};
 use crate::windows::session::Purpose;
 use crate::windows::worker::{Pixels, Target};
@@ -53,8 +55,10 @@ impl Runtime {
             first_capture,
             most_pixels: most_pixels(),
         };
-        let started = Scrolling::start(scene, &request);
+        let mut notes = Vec::new();
+        let started = Scrolling::start(scene, &request, &mut notes);
         self.hide();
+        self.emit_notes(notes);
         let scrolling = match started {
             Ok(scrolling) => scrolling,
             Err(error) => {
@@ -68,6 +72,15 @@ impl Runtime {
             area.height()
         )]);
         self.scrolling = Some(scrolling);
+    }
+
+    pub(super) fn on_preview_pointer(&mut self, window: HWND, pointer: Pointer) {
+        let Some(scrolling) = self.scrolling.as_mut() else {
+            return;
+        };
+        let mut notes = Vec::new();
+        scrolling.point(window, pointer, &mut notes);
+        self.emit_notes(notes);
     }
 
     pub(super) fn on_scrolling_bar(&mut self, request: BarRequest) {

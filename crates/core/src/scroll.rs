@@ -1,7 +1,9 @@
 //! A scrolling capture: frames of an area taken while the user scrolls what it shows, each placed
-//! by following the page from frame to frame and joined into one tall image where it overlaps.
+//! by following the page from frame to frame and joined into one tall image where it overlaps,
+//! and that image shrunk for its preview or cut out for its lens.
 
 mod joined;
+pub mod preview;
 mod rows;
 mod shifts;
 
@@ -10,9 +12,11 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::geometry::Rect;
 use crate::image::Image;
 use joined::{Added, Joined};
-use rows::{Frame, Row, changed_rows, columns};
+use preview::Overview;
+use rows::{Frame, Row, changed_rows, columns, row_bytes};
 use shifts::{Expect, Located, locate};
 
 pub const MOST_ROWS: u32 = 65_500;
@@ -101,6 +105,7 @@ pub struct Stitch {
     seen: Option<Seen>,
     motion: Motion,
     joined: Option<Joined>,
+    overview: Option<Overview>,
     most_rows: u32,
     full: bool,
     missing: bool,
@@ -129,6 +134,7 @@ impl Stitch {
                 still: None,
             },
             joined: None,
+            overview: None,
             most_rows,
             full: false,
             missing: false,
@@ -164,6 +170,46 @@ impl Stitch {
         match self.joined {
             Some(joined) => joined.finish(&self.anchor.image),
             None => Some(self.anchor.image),
+        }
+    }
+
+    pub fn preview(&mut self, room: (u32, u32)) -> Option<Image> {
+        let height = self.height();
+        let mut overview = match self.overview.take() {
+            Some(overview) if overview.room() == room => overview,
+            _ => Overview::new(self.width, height, room),
+        };
+        let rows = self.joined.as_mut().map_or((0, 0), |joined| {
+            (joined.rows(), joined.take_rows_unchanged_since())
+        });
+        let picture = overview
+            .follow(|index| self.row(index), rows, height)
+            .and_then(|()| overview.picture(|index| self.row(index), height));
+        self.overview = Some(overview);
+        picture
+    }
+
+    pub fn part(&self, part: Rect) -> Option<Image> {
+        let start = usize::try_from(part.left).ok()?.checked_mul(4)?;
+        let end = start.checked_add(row_bytes(part.width()))?;
+        let top = u32::try_from(part.top).ok()?;
+        let mut bgra = Vec::new();
+        bgra.try_reserve_exact(row_bytes(part.width()).checked_mul(part.height() as usize)?)
+            .ok()?;
+        for index in top..top.checked_add(part.height())? {
+            bgra.extend_from_slice(self.row(index)?.get(start..end)?);
+        }
+        Image::from_bgra(part.width(), part.height(), bgra).ok()
+    }
+
+    fn row(&self, index: u32) -> Option<&[u8]> {
+        match &self.joined {
+            Some(joined) => joined.row(index, &self.anchor.image),
+            None => {
+                let row = row_bytes(self.width);
+                let start = (index as usize).checked_mul(row)?;
+                self.anchor.image.bgra().get(start..start.checked_add(row)?)
+            }
         }
     }
 
@@ -514,6 +560,81 @@ mod tests {
         expected.extend_from_slice(&content);
         expected.extend_from_slice(&footer);
         assert_eq!(run.finish(), image(expected));
+    }
+
+    fn framed_page(seed: u64) -> impl Fn(u32) -> Image {
+        let header = noise(10, seed);
+        let footer = noise(8, seed + 2);
+        let content = noise(300, seed + 4);
+        move |offset| {
+            let mut bgra = header.clone();
+            bgra.extend(rows(&content, offset, TALL - 18));
+            bgra.extend_from_slice(&footer);
+            image(bgra)
+        }
+    }
+
+    fn shrunk(image: Image, room: (u32, u32)) -> Image {
+        let mut whole = Stitch::new(image, Duration::ZERO, u64::MAX).unwrap();
+        whole.preview(room).unwrap()
+    }
+
+    #[test]
+    fn the_preview_kept_up_frame_by_frame_is_the_image_as_it_stands_shrunk() {
+        let framed = framed_page(211);
+        let offsets = [40, 80, 120, 160, 200, 218];
+        let room = (WIDTH / 2, 100_000);
+        let mut run = Run::new(framed(0));
+        let mut previews = vec![run.stitch.preview(room).unwrap()];
+        for offset in offsets {
+            assert!(matches!(run.push(framed(offset)), Step::Grew { .. }));
+            previews.push(run.stitch.preview(room).unwrap());
+        }
+        for (count, preview) in previews.into_iter().enumerate() {
+            let mut prefix = Run::new(framed(0));
+            for offset in offsets.iter().take(count) {
+                prefix.push(framed(*offset));
+            }
+            assert_eq!(preview, shrunk(prefix.finish(), room));
+        }
+    }
+
+    #[test]
+    fn a_growing_preview_halves_to_stay_no_coarser_than_shown_and_within_twice_its_room() {
+        let page = noise(2000, 229);
+        let room = (16, 40);
+        let mut run = Run::new(at(&page, 0));
+        for offset in (40..=1900).step_by(40) {
+            assert!(matches!(run.push(at(&page, offset)), Step::Grew { .. }));
+            let picture = run.stitch.preview(room).unwrap();
+            let (wide, tall) = preview::shown((WIDTH, run.height()), room);
+            assert!(picture.width() >= wide && picture.height() >= tall);
+            assert!(picture.width() <= 2 * room.0 && picture.height() <= 2 * room.1);
+        }
+    }
+
+    #[test]
+    fn the_lens_takes_its_part_from_the_image_as_it_stands_its_footer_too() {
+        let framed = framed_page(239);
+        let mut run = Run::new(framed(0));
+        for offset in [40, 80, 120] {
+            assert!(matches!(run.push(framed(offset)), Step::Grew { .. }));
+        }
+        let height = i32::try_from(run.height()).unwrap();
+        let taken = run.stitch.part(Rect::new(10, height - 30, 40, height));
+        assert_eq!(run.stitch.part(Rect::new(10, 0, 70, 10)), None);
+        assert_eq!(
+            run.stitch.part(Rect::new(10, height - 5, 40, height + 5)),
+            None
+        );
+        let row = (WIDTH * 4) as usize;
+        let finished = run.finish();
+        let start = (finished.height() as usize - 30) * row;
+        let expected: Vec<u8> = finished.bgra()[start..]
+            .chunks_exact(row)
+            .flat_map(|line| line[40..160].to_vec())
+            .collect();
+        assert_eq!(taken, Some(Image::from_bgra(30, 30, expected).unwrap()));
     }
 
     #[test]

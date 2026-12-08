@@ -36,6 +36,7 @@ use super::ime;
 use super::recording::border::{self, Line};
 use super::recording::controls::{self, drag, paint};
 use super::runtime::WM_STOP;
+use super::scrolling::preview::Pointer;
 
 pub const MESSAGE_CLASS: PCWSTR = w!("BedizMessage");
 pub const OVERLAY_CLASS: PCWSTR = w!("BedizOverlay");
@@ -45,6 +46,7 @@ pub const DASHED_BORDER_CLASS: PCWSTR = w!("BedizLockedAreaBorder");
 pub const CONTROLS_CLASS: PCWSTR = w!("BedizRecordingControls");
 pub const PIN_CLASS: PCWSTR = w!("BedizPin");
 pub const PIN_BUTTON_CLASS: PCWSTR = w!("BedizPinButton");
+pub const PREVIEW_CLASS: PCWSTR = w!("BedizScrollingPreview");
 
 thread_local! {
     static DISPLAY_CHANGED: Cell<bool> = const { Cell::new(false) };
@@ -56,6 +58,7 @@ thread_local! {
     static MISSED_HOTKEY: Cell<Option<LPARAM>> = const { Cell::new(None) };
     static MISSED_GIF_HOTKEY: Cell<Option<LPARAM>> = const { Cell::new(None) };
     static MOUSE_LEFT: Cell<Option<HWND>> = const { Cell::new(None) };
+    static PREVIEW_POINTER: Cell<Option<(HWND, Pointer)>> = const { Cell::new(None) };
 }
 
 pub struct OwnedWindow(pub HWND);
@@ -104,6 +107,10 @@ pub fn take_controls_request() -> Option<controls::Request> {
 
 pub fn take_mouse_left() -> Option<HWND> {
     MOUSE_LEFT.with(Cell::take)
+}
+
+pub fn take_preview_pointer() -> Option<(HWND, Pointer)> {
+    PREVIEW_POINTER.with(Cell::take)
 }
 
 pub fn register(instance: HINSTANCE) -> Result<()> {
@@ -176,7 +183,16 @@ pub fn register(instance: HINSTANCE) -> Result<()> {
         lpszClassName: PIN_BUTTON_CLASS,
         ..Default::default()
     };
-    register_class(&button)
+    register_class(&button)?;
+    let preview = WNDCLASSEXW {
+        cbSize: size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(preview_procedure),
+        hInstance: instance,
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }?,
+        lpszClassName: PREVIEW_CLASS,
+        ..Default::default()
+    };
+    register_class(&preview)
 }
 
 fn register_class(class: &WNDCLASSEXW) -> Result<()> {
@@ -370,6 +386,34 @@ fn on_controls_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARA
     }
 }
 
+unsafe extern "system" fn preview_procedure(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    guarded(LRESULT(0), || {
+        on_preview_message(window, message, wparam, lparam)
+    })
+}
+
+// Only where the pointer is last matters, so a newer move or leave takes an older one's place.
+fn on_preview_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let pointer = match message {
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_MOUSEMOVE => {
+            hear_leave(window);
+            Pointer::Over(pin::on_screen(window, lparam))
+        }
+        WM_MOUSELEAVE => Pointer::Gone,
+        // The runtime owns the preview, so a close asked through UI Automation is left to it.
+        WM_CLOSE => return LRESULT(0),
+        _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    };
+    PREVIEW_POINTER.with(|heard| heard.set(Some((window, pointer))));
+    LRESULT(0)
+}
+
 unsafe extern "system" fn overlay_procedure(
     window: HWND,
     message: u32,
@@ -445,6 +489,22 @@ mod tests {
         assert!(hotkey_missed());
         assert_eq!(take_missed_hotkey(), Some(LPARAM(7)));
         assert!(!hotkey_missed());
+    }
+
+    #[test]
+    fn the_preview_keeps_only_where_the_pointer_went_last_for_the_runtime() {
+        let window = HWND::default();
+        let leave = || on_preview_message(window, WM_MOUSELEAVE, WPARAM(0), LPARAM(0));
+        assert_eq!(take_preview_pointer(), None);
+        assert_eq!(leave(), LRESULT(0));
+        assert_eq!(leave(), LRESULT(0));
+        assert_eq!(take_preview_pointer(), Some((window, Pointer::Gone)));
+        assert_eq!(take_preview_pointer(), None);
+        assert_eq!(
+            on_preview_message(window, WM_CLOSE, WPARAM(0), LPARAM(0)),
+            LRESULT(0)
+        );
+        assert_eq!(take_preview_pointer(), None);
     }
 
     #[test]

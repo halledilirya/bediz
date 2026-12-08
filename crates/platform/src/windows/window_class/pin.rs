@@ -157,7 +157,7 @@ fn on_button_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM)
     LRESULT(0)
 }
 
-fn on_screen(window: HWND, lparam: LPARAM) -> Point {
+pub(super) fn on_screen(window: HWND, lparam: LPARAM) -> Point {
     let mut at = POINT {
         x: i32::from(lparam.0 as u16 as i16),
         y: i32::from((lparam.0 >> 16) as u16 as i16),

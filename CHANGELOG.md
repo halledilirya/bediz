@@ -6,7 +6,7 @@ All notable changes to Bediz are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- **Scrolling capture** joins a page longer than the screen into one image while you scroll it by hand. Find it in the bar beside a selection and in the right-click menu.
+- **Scrolling capture** joins a page longer than the screen into one image while you scroll it by hand, with a preview of the whole image beside it. Find it in the bar beside a selection and in the right-click menu.
 - A window selected with a click is copied, saved and pinned with its rounded corners on a transparent background when Bediz can capture it on its own. Copies and saves can also get a soft shadow around it (off by default).
 - A pin has a button by its corner that unfolds Copy, Save, Close and More options.
 - “Copied” and “Saved” can show as a Windows notification instead of where the selection was.

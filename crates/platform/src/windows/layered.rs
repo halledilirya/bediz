@@ -95,10 +95,14 @@ impl Canvas {
     }
 
     pub fn put(&self, window: HWND, at: Point) -> Result<()> {
+        self.put_faded(window, at, u8::MAX)
+    }
+
+    pub fn put_faded(&self, window: HWND, at: Point, opacity: u8) -> Result<()> {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
-            SourceConstantAlpha: u8::MAX,
+            SourceConstantAlpha: opacity,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
         unsafe {
